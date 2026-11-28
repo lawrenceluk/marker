@@ -29,7 +29,8 @@ export type InkStroke = {
   created_at: number;
 };
 export type LocatedStroke = InkStroke & { location: Location };
-export type InkDoc = { strokes: InkStroke[] };
+/** Stored JSON. `content_rev` is the note rev the anchors' positions were last mapped to. */
+export type InkDoc = { content_rev?: number; strokes: InkStroke[] };
 export type InkOperation =
   | { action: "add"; stroke: Omit<InkStroke, "anchor" | "created_at"> & { start: number; end: number; quote: string } }
   | { action: "remove"; id: string }
@@ -40,14 +41,21 @@ export const MAX_POINTS = 1500;
 export const MAX_INK_BYTES = 512 * 1024;
 const ID = /^[A-Za-z0-9_-]{6,64}$/;
 
-export function parseInk(raw: string | null | undefined): InkStroke[] {
-  if (!raw) return [];
+export function parseInkDoc(raw: string | null | undefined): { contentRev: number | null; strokes: InkStroke[] } {
+  if (!raw) return { contentRev: null, strokes: [] };
   try {
     const parsed = JSON.parse(raw) as InkDoc;
-    return Array.isArray(parsed?.strokes) ? parsed.strokes : [];
+    return {
+      contentRev: Number.isSafeInteger(parsed?.content_rev) ? parsed.content_rev! : null,
+      strokes: Array.isArray(parsed?.strokes) ? parsed.strokes : [],
+    };
   } catch {
-    return [];
+    return { contentRev: null, strokes: [] };
   }
+}
+
+export function parseInk(raw: string | null | undefined): InkStroke[] {
+  return parseInkDoc(raw).strokes;
 }
 
 const finite = (value: unknown, min: number, max: number) =>
@@ -68,7 +76,8 @@ export function applyInk(content: string, strokes: InkStroke[], operations: unkn
       const s = op.stroke;
       if (!s || typeof s !== "object") throw new Error("Invalid stroke");
       if (typeof s.id !== "string" || !ID.test(s.id)) throw new Error("Invalid stroke id");
-      if (next.some(stroke => stroke.id === s.id)) throw new Error("Stroke already exists");
+      // Ids are client-generated, so a retried add (lost response, 409 retry) is a no-op.
+      if (next.some(stroke => stroke.id === s.id)) continue;
       if (!INK_KINDS.includes(s.kind)) throw new Error("Invalid stroke kind");
       if (!INK_COLORS.includes(s.color)) throw new Error("Invalid stroke colour");
       if (s.frame !== "box" && s.frame !== "offset") throw new Error("Invalid stroke frame");

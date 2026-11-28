@@ -4,7 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { getStroke } from "perfect-freehand";
 import { Check, ClipboardCopy, Eraser, Hand, Undo2 } from "lucide-react";
 import {
-  INK_COLORS, classifyStroke, lineBoxes, project, toFrame, unionBox,
+  INK_COLORS, classifyStroke, lineBoxes, locateStrokes, project, toFrame, unionBox,
   type Box, type InkColor, type InkOperation, type LocatedStroke, type WordBox,
 } from "../lib/ink";
 import { apiErrorMessage, readJsonSafe } from "../lib/noteClient";
@@ -13,7 +13,11 @@ import { useNoteSession } from "./NoteSession";
 export type InkSnapshot = { ink_rev: number; strokes: LocatedStroke[] };
 type Point = { x: number; y: number; p: number };
 type AddPayload = Extract<InkOperation, { action: "add" }>["stroke"];
-type UndoEntry = { type: "add"; id: string } | { type: "remove"; payload: AddPayload };
+type UndoEntry = { type: "add"; id: string } | { type: "remove"; stroke: LocatedStroke };
+const PEN_SEEN_KEY = "marker-ink-pen-seen";
+function storedPenSeen() {
+  try { return localStorage.getItem(PEN_SEEN_KEY) === "1"; } catch { return false; }
+}
 
 const COLOR_VALUE: Record<InkColor, string> = { ink: "var(--foreground)", red: "#d23b2a", blue: "#2563eb", green: "#16803c" };
 const COLOR_LABEL: Record<InkColor, string> = { ink: "Ink", red: "Red", blue: "Blue", green: "Green" };
@@ -50,7 +54,7 @@ export function sourceRangeRects(root: HTMLElement, start: number, end: number):
 const WORD = /[\p{L}\p{N}]+(?:['’.\-][\p{L}\p{N}]+)*/gu;
 
 /** Words near a region (layer space) with their raw-source ranges. */
-function wordsNear(root: HTMLElement, region: Box): WordBox[] {
+function wordsNear(root: HTMLElement, region: Box, source: string): WordBox[] {
   const words: WordBox[] = [];
   const origin = root.getBoundingClientRect();
   for (const span of spans(root)) {
@@ -68,13 +72,32 @@ function wordsNear(root: HTMLElement, region: Box): WordBox[] {
       const rects = [...range.getClientRects()].filter(rect => rect.width > 0.5);
       if (!rects.length) continue;
       const first = rects[0];
-      words.push({
-        left: first.left - origin.left, top: first.top - origin.top, right: first.right - origin.left, bottom: first.bottom - origin.top,
-        start: exact ? from + match.index : from, end: exact ? from + match.index + match[0].length : to,
-      });
+      const [start, end] = exact ? [from + match.index, from + match.index + match[0].length] : sourceWord(source, from, to, match[0], match.index, text.textContent!.length);
+      words.push({ left: first.left - origin.left, top: first.top - origin.top, right: first.right - origin.left, bottom: first.bottom - origin.top, start, end });
     }
   }
   return words;
+}
+
+/**
+ * A span whose rendered text differs from its source (entities, escapes, link syntax) only knows
+ * its whole source range. Find this word's own occurrence in that source, nearest its rendered
+ * position, so the export quotes the word rather than the whole run.
+ */
+function sourceWord(source: string, from: number, to: number, word: string, index: number, length: number): [number, number] {
+  const raw = source.slice(from, to);
+  const guess = length ? (index / length) * raw.length : 0;
+  let best = -1;
+  for (let at = raw.indexOf(word); at >= 0; at = raw.indexOf(word, at + 1))
+    if (best < 0 || Math.abs(at - guess) < Math.abs(best - guess)) best = at;
+  return best >= 0 ? [from + best, from + best + word.length] : [from, to];
+}
+
+/** Distance from a point to the segment a–b. */
+function segmentDistance(x: number, y: number, a: Point, b: Point) {
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const t = dx || dy ? Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / (dx * dx + dy * dy))) : 0;
+  return Math.hypot(x - (a.x + t * dx), y - (a.y + t * dy));
 }
 
 function outline(points: Point[], width: number, pen: boolean) {
@@ -116,16 +139,21 @@ export default function InkLayer({ root, content, drawing, snapshot, onSnapshot,
   const { noteFetch } = useNoteSession();
   const [color, setColor] = useState<InkColor>("red");
   const [eraser, setEraser] = useState(false);
-  const [fingerDraws, setFingerDraws] = useState(true);
-  const penSeen = useRef(false);
+  // Like iPadOS "Only Draw with Apple Pencil": fingers draw until a pen is seen on this device.
+  const [fingerDraws, setFingerDraws] = useState(() => !storedPenSeen());
+  const penSeen = useRef(storedPenSeen());
   const [rendered, setRendered] = useState<Rendered[]>([]);
   const [live, setLive] = useState<Rendered | null>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [layout, setLayout] = useState(0);
   const [status, setStatus] = useState("");
+  const [error, setError] = useState("");
   const [undo, setUndo] = useState<UndoEntry[]>([]);
-  const state = useRef({ snapshot, color, eraser, fingerDraws, rendered });
-  useLayoutEffect(() => { state.current = { snapshot, color, eraser, fingerDraws, rendered }; });
+  const state = useRef({ snapshot, color, eraser, fingerDraws, rendered, content });
+  useLayoutEffect(() => { state.current = { snapshot, color, eraser, fingerDraws, rendered, content }; });
+  /** Ids erased during the current eraser gesture; rendering lags the optimistic removal. */
+  const erased = useRef(new Set<string>());
+  const gestureRef = useRef<{ active: { id: number; pen: boolean; points: Point[] } | null; suppressUntil: number }>({ active: null, suppressUntil: 0 });
   const queue = useRef<Promise<void>>(Promise.resolve());
   const saving = useRef<{ count: number; rev: number; local: LocatedStroke[] }>({ count: 0, rev: 0, local: [] });
 
@@ -155,7 +183,8 @@ export default function InkLayer({ root, content, drawing, snapshot, onSnapshot,
     // eslint-disable-next-line react-hooks/set-state-in-effect -- measured from layout, not derivable during render
     setSize({ w: root.scrollWidth, h: root.scrollHeight });
     const next: Rendered[] = [];
-    for (const stroke of snapshot.strokes) {
+    // Locate against the content on screen, so a snapshot fetched before an edit still lands right.
+    for (const stroke of locateStrokes(content, snapshot.strokes)) {
       if (stroke.location.state !== "attached") continue;
       const lines = lineBoxes(sourceRangeRects(root, stroke.location.start, stroke.location.end));
       for (const [index, run] of project(stroke, lines).entries())
@@ -175,36 +204,54 @@ export default function InkLayer({ root, content, drawing, snapshot, onSnapshot,
       pending.local = optimistic(pending.local);
       onSnapshot({ ink_rev: pending.rev, strokes: pending.local });
     }
+    const reload = async () => {
+      const response = await noteFetch("/api/annotations", { cache: "no-store" });
+      const fresh = await readJsonSafe(response);
+      return response.ok ? { ink_rev: fresh.ink_rev as number, strokes: fresh.strokes as LocatedStroke[] } : null;
+    };
     queue.current = queue.current.then(async () => {
-      const response = await noteFetch("/api/annotations", {
-        method: "POST", headers: { "Content-Type": "application/json" }, cache: "no-store",
-        body: JSON.stringify({ if_ink_rev: pending.rev, operations }),
-      });
-      const data = await readJsonSafe(response);
-      if (response.ok) {
-        pending.rev = data.ink_rev as number;
-        setStatus("Ink saved");
-        // Mid-queue responses would drop still-pending strokes; only the last one is authoritative.
-        if (pending.count === 1) onSnapshot({ ink_rev: pending.rev, strokes: data.strokes as LocatedStroke[] });
-        return;
+      let message = "Couldn't save ink. Check your connection.";
+      for (let attempt = 0; attempt < 3; attempt++) {
+        let response: Response | null = null, data: Record<string, unknown> = {};
+        try {
+          response = await noteFetch("/api/annotations", {
+            method: "POST", headers: { "Content-Type": "application/json" }, cache: "no-store",
+            body: JSON.stringify({ if_ink_rev: pending.rev, operations }),
+          });
+          data = await readJsonSafe(response);
+        } catch { /* network: the write may or may not have landed; retrying by id is safe */ }
+        if (response?.ok) {
+          pending.rev = data.ink_rev as number;
+          setStatus("Ink saved");
+          setError("");
+          // Mid-queue responses would drop still-pending strokes; only the last one is authoritative.
+          if (pending.count === 1) onSnapshot({ ink_rev: pending.rev, strokes: data.strokes as LocatedStroke[] });
+          return;
+        }
+        if (response) message = apiErrorMessage(data, message);
+        // Validation errors won't change on retry; conflicts and outages might.
+        if (response && response.status !== 409 && response.status < 500) break;
+        // Adds and removes are by client id, so replaying them on the fresh rev is idempotent.
+        const fresh = await reload().catch(() => null);
+        if (fresh) pending.rev = fresh.ink_rev;
       }
-      setStatus(apiErrorMessage(data, "Couldn't save ink."));
-      const reload = await noteFetch("/api/annotations", { cache: "no-store" });
-      const fresh = await readJsonSafe(reload);
-      if (reload.ok) {
-        pending.rev = fresh.ink_rev as number;
-        pending.local = fresh.strokes as LocatedStroke[];
-        onSnapshot({ ink_rev: pending.rev, strokes: pending.local });
+      setError(message);
+      setStatus(message);
+      const fresh = await reload().catch(() => null);
+      if (fresh) {
+        pending.rev = fresh.ink_rev;
+        pending.local = fresh.strokes;
+        onSnapshot(fresh);
       }
-    }).catch(() => setStatus("Couldn't save ink.")).finally(() => { pending.count -= 1; });
+    }).finally(() => { pending.count -= 1; });
   }, [noteFetch, onSnapshot]);
 
   const addPayload = useCallback((stroke: LocatedStroke): AddPayload | null => {
     if (stroke.location.state !== "attached") return null;
     const { anchor: _anchor, created_at: _created, location, ...rest } = stroke;
     void _anchor; void _created;
-    return { ...rest, start: location.start, end: location.end, quote: content.slice(location.start, location.end) };
-  }, [content]);
+    return { ...rest, start: location.start, end: location.end, quote: state.current.content.slice(location.start, location.end) };
+  }, []);
 
   const add = useCallback((payload: AddPayload) => {
     send([{ action: "add", stroke: payload }], strokes => [...strokes, {
@@ -220,8 +267,9 @@ export default function InkLayer({ root, content, drawing, snapshot, onSnapshot,
     const bounds = unionBox(pts.map(p => ({ left: p.x, top: p.y, right: p.x, bottom: p.y })))!;
     if (pts.length < 2 || Math.hypot(bounds.right - bounds.left, bounds.bottom - bounds.top) < 4) return;
     const pad = 60;
-    const words = wordsNear(root, { left: bounds.left - pad, top: bounds.top - pad, right: bounds.right + pad, bottom: bounds.bottom + pad });
-    const result = classifyStroke(pts, words.length ? words : wordsNear(root, { left: -1e5, top: bounds.top - 400, right: 1e5, bottom: bounds.bottom + 400 }));
+    const content = state.current.content;
+    const words = wordsNear(root, { left: bounds.left - pad, top: bounds.top - pad, right: bounds.right + pad, bottom: bounds.bottom + pad }, content);
+    const result = classifyStroke(pts, words.length ? words : wordsNear(root, { left: -1e5, top: bounds.top - 400, right: 1e5, bottom: bounds.bottom + 400 }, content));
     if (!result) { setStatus("Draw over the note's text."); return; }
     const start = Math.min(...result.words.map(w => w.start)), end = Math.max(...result.words.map(w => w.end));
     const lines = lineBoxes(sourceRangeRects(root, start, end));
@@ -234,22 +282,25 @@ export default function InkLayer({ root, content, drawing, snapshot, onSnapshot,
     add(payload);
     setUndo(stack => [...stack.slice(-49), { type: "add", id: payload.id }]);
     setStatus(`${result.kind === "freehand" ? "Mark" : result.kind[0].toUpperCase() + result.kind.slice(1)} on “${payload.quote.slice(0, 60)}”`);
-  }, [root, content, add]);
+  }, [root, add]);
 
   const eraseAt = useCallback((x: number, y: number) => {
-    const hit = state.current.rendered.find(r => r.points.some(p => Math.hypot(p.x - x, p.y - y) <= r.width + 10));
+    const hit = state.current.rendered.find(r => !erased.current.has(r.id) && (r.points.length === 1
+      ? Math.hypot(r.points[0].x - x, r.points[0].y - y) <= r.width + 10
+      : r.points.some((p, i) => i > 0 && segmentDistance(x, y, r.points[i - 1], p) <= r.width + 10)));
     if (!hit) return;
+    erased.current.add(hit.id);
     const stroke = state.current.snapshot.strokes.find(s => s.id === hit.id);
-    const payload = stroke && addPayload(stroke);
     remove(hit.id);
-    if (payload) setUndo(stack => [...stack.slice(-49), { type: "remove", payload }]);
-  }, [addPayload, remove]);
+    if (stroke) setUndo(stack => [...stack.slice(-49), { type: "remove", stroke }]);
+  }, [remove]);
 
   /* Pointer input. Draw mode off: nothing is attached, and the layer ignores hit testing. */
   useEffect(() => {
     if (!drawing) return;
-    let active: { id: number; pen: boolean; points: Point[] } | null = null;
-    let suppressUntil = 0;
+    // The stroke in progress and the click-suppression window live in refs, so re-attaching
+    // listeners mid-stroke (new content or callbacks) never drops the stroke.
+    const gesture = gestureRef.current;
     let frame = 0;
     const local = (e: PointerEvent): Point => {
       const origin = root.getBoundingClientRect();
@@ -261,6 +312,7 @@ export default function InkLayer({ root, content, drawing, snapshot, onSnapshot,
       if (e.pointerType === "pen" && !penSeen.current) {
         // Like iPadOS "Only Draw with Apple Pencil": once a pen shows up, fingers scroll again.
         penSeen.current = true;
+        try { localStorage.setItem(PEN_SEEN_KEY, "1"); } catch { /* private mode */ }
         state.current.fingerDraws = false;
         setFingerDraws(false);
       }
@@ -268,45 +320,46 @@ export default function InkLayer({ root, content, drawing, snapshot, onSnapshot,
       e.preventDefault();
       try { root.setPointerCapture(e.pointerId); } catch { /* synthetic or already released */ }
       window.getSelection()?.removeAllRanges();
-      active = { id: e.pointerId, pen: e.pointerType === "pen", points: [local(e)] };
-      if (state.current.eraser) eraseAt(active.points[0].x, active.points[0].y);
+      erased.current.clear();
+      gesture.active = { id: e.pointerId, pen: e.pointerType === "pen", points: [local(e)] };
+      if (state.current.eraser) eraseAt(gesture.active.points[0].x, gesture.active.points[0].y);
     }
     function move(e: PointerEvent) {
-      if (!active || e.pointerId !== active.id) return;
+      if (!gesture.active || e.pointerId !== gesture.active.id) return;
       e.preventDefault();
       const events = e.getCoalescedEvents?.() ?? [];
-      for (const event of events.length ? events : [e]) active.points.push(local(event));
-      if (state.current.eraser) { const p = active.points.at(-1)!; eraseAt(p.x, p.y); return; }
+      for (const event of events.length ? events : [e]) gesture.active.points.push(local(event));
+      if (state.current.eraser) { const p = gesture.active.points.at(-1)!; eraseAt(p.x, p.y); return; }
       if (!frame) frame = requestAnimationFrame(() => {
         frame = 0;
-        if (active) setLive({ id: "live", color: state.current.color, d: outline(active.points, PEN_WIDTH, active.pen), points: [], width: PEN_WIDTH, kind: "live" });
+        if (gesture.active) setLive({ id: "live", color: state.current.color, d: outline(gesture.active.points, PEN_WIDTH, gesture.active.pen), points: [], width: PEN_WIDTH, kind: "live" });
       });
     }
     function up(e: PointerEvent) {
-      if (!active || e.pointerId !== active.id) return;
-      const done = active;
-      active = null;
-      suppressUntil = performance.now() + 450;
+      if (!gesture.active || e.pointerId !== gesture.active.id) return;
+      const done = gesture.active;
+      gesture.active = null;
+      gesture.suppressUntil = performance.now() + 450;
       cancelAnimationFrame(frame);
       frame = 0;
       setLive(null);
       if (!state.current.eraser) finish(done.points, done.pen);
     }
     function cancel(e: PointerEvent) {
-      if (!active || e.pointerId !== active.id) return;
-      active = null;
+      if (!gesture.active || e.pointerId !== gesture.active.id) return;
+      gesture.active = null;
       setLive(null);
     }
     function click(e: MouseEvent) {
       // A stroke must never become a tap-select, a link open or a comment-mark tap.
-      if (performance.now() < suppressUntil && !(e.target as Element).closest?.(".ink-toolbar")) { e.preventDefault(); e.stopPropagation(); }
+      if (performance.now() < gesture.suppressUntil && !(e.target as Element).closest?.(".ink-toolbar")) { e.preventDefault(); e.stopPropagation(); }
     }
     function touchStart(e: TouchEvent) {
       // iPadOS scrolls and long-press-selects with Pencil too; claim stylus touches only, so a
       // finger can still scroll, pinch, double-tap or long-press while draw mode is on.
       if ([...e.changedTouches].some(t => (t as Touch & { touchType?: string }).touchType === "stylus")) e.preventDefault();
     }
-    const select = (e: Event) => { if (active) e.preventDefault(); };
+    const select = (e: Event) => { if (gesture.active) e.preventDefault(); };
     root.addEventListener("pointerdown", down, true);
     root.addEventListener("pointermove", move, true);
     root.addEventListener("pointerup", up, true);
@@ -338,8 +391,11 @@ export default function InkLayer({ root, content, drawing, snapshot, onSnapshot,
     const last = undo.at(-1);
     if (!last) return;
     setUndo(stack => stack.slice(0, -1));
-    if (last.type === "add") remove(last.id);
-    else add(last.payload);
+    if (last.type === "add") { remove(last.id); return; }
+    // Re-locate the erased stroke against the note as it is now, not as it was when erased.
+    const payload = addPayload(locateStrokes(content, [last.stroke])[0]);
+    if (payload) add(payload);
+    else setError("Can't restore that mark: its text has changed.");
   }
 
   async function copyForAgent() {
@@ -366,5 +422,6 @@ export default function InkLayer({ root, content, drawing, snapshot, onSnapshot,
       <button type="button" className="ink-tool ink-done" aria-label="Done drawing" onClick={onDone}><Check size={18} /></button>
       <span className="sr-only" role="status">{status}</span>
     </div>}
+    {error && <div className="ink-error" role="alert">{error}<button type="button" aria-label="Dismiss" onClick={() => setError("")}>×</button></div>}
   </>;
 }

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireNoteKey } from "@/app/lib/noteApi";
 import { applyNoIndexHeaders } from "@/app/lib/robots";
-import { commitInk, readAccessedNote, readInk, readNote } from "@/app/lib/notes";
+import { commitInk, readAccessedNote, readInk } from "@/app/lib/notes";
 import { applyInk, exportMarkdown, exportStrokes, locateStrokes, parseInk } from "@/app/lib/ink";
 
 function headers(response: NextResponse) {
@@ -43,7 +43,8 @@ export async function POST(request: NextRequest) {
   const resolved = requireNoteKey(request, body.key);
   if (!resolved.ok) return json(resolved.body, resolved.status);
   if (!Number.isSafeInteger(body.if_ink_rev) || (body.if_ink_rev as number) < 0) return json({ error: "if_ink_rev is required" }, 400);
-  const note = await readNote(resolved.key);
+  // Accessed read: promotes a legacy note to a hash, so ink can attach before anyone has viewed it.
+  const note = await readAccessedNote(resolved.key);
   const ink = note && await readInk(resolved.key);
   if (!note || !ink) return json({ error: "Note not found" }, 404);
   if (ink.inkRev !== body.if_ink_rev) return json({ error: "Ink changed; reload before drawing again", ink_rev: ink.inkRev }, 409);
@@ -53,7 +54,9 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     return json({ error: (error as Error).message }, 400);
   }
-  const result = await commitInk(resolved.key, ink.inkRev, JSON.stringify({ strokes: next }));
+  // Bound to note.rev: an edit landing between the read and this write fails the CAS (409) instead
+  // of storing anchors built against superseded content.
+  const result = await commitInk(resolved.key, ink.inkRev, JSON.stringify({ content_rev: note.rev, strokes: next }), note.rev);
   if (result.status === "missing") return json({ error: "Note not found" }, 404);
   if (result.status === "conflict") return json({ error: "Ink changed; reload before drawing again", ink_rev: result.inkRev }, 409);
   const strokes = locateStrokes(note.content, next);

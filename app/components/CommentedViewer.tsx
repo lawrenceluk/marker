@@ -154,8 +154,12 @@ export function CommentedViewer({
     void noteFetch("/api/annotations", { cache: "no-store", signal: controller.signal })
       .then(async response => {
         const data = await readJsonSafe(response);
-        if (!controller.signal.aborted && response.ok && Array.isArray(data.strokes))
-          setInk({ ink_rev: data.ink_rev as number, strokes: data.strokes as InkSnapshot["strokes"] });
+        if (!controller.signal.aborted && response.ok && Array.isArray(data.strokes)) {
+          const next = { ink_rev: data.ink_rev as number, strokes: data.strokes as InkSnapshot["strokes"] };
+          // A save can commit while this GET is in flight; never step back to an older ink_rev.
+          // (Equal revs keep local optimistic strokes; the layer re-locates against current content.)
+          setInk(prev => prev && prev.ink_rev >= next.ink_rev ? prev : next);
+        }
       })
       .catch(() => {});
     return () => controller.abort();

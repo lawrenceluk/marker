@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import { redis } from "./redis";
 import type { Thread } from "./comments";
 import type { ResponseEntry } from "./responses";
-import { remapComments } from "./remap-comments";
+import { remapAnchors, remapComments } from "./remap-comments";
+import { parseInkDoc } from "./ink";
 import { storagePrefix } from "./namespace";
 import { previewFromMarkdown } from "./preview";
 import { ASSET_LIB, parseAssets, type StoredAsset } from "./assetIndex";
@@ -42,6 +43,8 @@ export type Note = {
    */
   seenRev: number | null;
   seenAt: number | null;
+  /** The hash has an `ink` field, so content edits must remap it. Costs nothing extra to read. */
+  hasInk?: boolean;
 };
 
 /**
@@ -247,7 +250,7 @@ if redis.call('EXISTS', h) == 1 then
   local accessed = f[5] or ''
   if ARGV[2] == '1' then accessed = record_access(h, accessed, ARGV[3]) end
   local name = f[6] and redis.call('HGET', ARGV[4] .. 'cidx:' .. f[6] .. ':meta', 'name') or ''
-  return { f[1] or '', f[2] or '0', f[3] or '', f[4] or '', tostring(redis.call('PTTL', h)), ARGV[1] == '1' and (redis.call('HGET', h, 'comments') or '[]') or '[]', ARGV[1] == '1' and (redis.call('HGET', h, 'responses') or '[]') or '[]', accessed, f[6] or '', f[7] or '', name or '', f[8] or '', f[9] or '', f[10] or '', f[11] or '', f[12] or '', '0' }
+  return { f[1] or '', f[2] or '0', f[3] or '', f[4] or '', tostring(redis.call('PTTL', h)), ARGV[1] == '1' and (redis.call('HGET', h, 'comments') or '[]') or '[]', ARGV[1] == '1' and (redis.call('HGET', h, 'responses') or '[]') or '[]', accessed, f[6] or '', f[7] or '', name or '', f[8] or '', f[9] or '', f[10] or '', f[11] or '', f[12] or '', '0', tostring(redis.call('HEXISTS', h, 'ink')) }
 end
 
 local old = redis.call('GET', legacy)
@@ -255,9 +258,9 @@ if old then
   local pttl = redis.call('PTTL', legacy)
   if ARGV[2] == '1' then
     promote_legacy(h, legacy, old, pttl, ARGV[3], ARGV[5])
-    return { old, '0', '', '', tostring(pttl), '[]', '[]', ARGV[3], '', '', '', '', '', '', '', ARGV[5], '0' }
+    return { old, '0', '', '', tostring(pttl), '[]', '[]', ARGV[3], '', '', '', '', '', '', '', ARGV[5], '0', '0' }
   end
-  return { old, '0', '', '', tostring(pttl), '[]', '[]', '', '', '', '', '', '', '', '', '', '1' }
+  return { old, '0', '', '', tostring(pttl), '[]', '[]', '', '', '', '', '', '', '', '', '', '1', '0' }
 end
 
 return nil
@@ -518,7 +521,7 @@ export async function readNote(
 
   if (!result) return null;
 
-  const [content, rev, updatedAt, createdAt, pttl, comments, responses, lastAccessedAt, cid, tags, creatorName, assetNs, assets, seenRev, seenAt, storageId, legacy] = result;
+  const [content, rev, updatedAt, createdAt, pttl, comments, responses, lastAccessedAt, cid, tags, creatorName, assetNs, assets, seenRev, seenAt, storageId, legacy, hasInk] = result;
   return {
     content,
     comments: JSON.parse(comments),
@@ -537,6 +540,7 @@ export async function readNote(
     assets: parseAssets(assets),
     seenRev: toNumberOrNull(seenRev),
     seenAt: toNumberOrNull(seenAt),
+    hasInk: hasInk === "1",
   };
 }
 
@@ -628,6 +632,7 @@ export async function writeNote(
       return { ok: false, reason: "too_large", size };
     const comments = remapComments(current, next, before?.comments ?? [], mode);
     const result = await commitNote(key, before, next, comments, before?.responses ?? [], ttl, creator, actor);
+    if (result.ok && before?.hasInk) await remapInk(key, current, next, rev, result.rev, mode);
     if (result.ok || (result.reason !== "missing" && result.reason !== "conflict")) return result;
     if (ifRev !== undefined)
       return result.reason === "missing"
@@ -706,6 +711,7 @@ export async function commitComments(
   const result = await commitNote(key, before, content, mapped, before.responses, undefined, NO_CHANGE, actor);
   if (!result.ok)
     return { status: result.reason === "missing" ? "missing" : "conflict" };
+  if (before.hasInk) await remapInk(key, before.content, content, before.rev, result.rev);
   return { status: "ok", comments: mapped };
 }
 
@@ -768,11 +774,15 @@ if redis.call('EXISTS', KEYS[1]) == 0 then return {'0', '', '0'} end
 local f = redis.call('HMGET', KEYS[1], 'ink', 'ink_rev')
 return {'1', f[1] or '', f[2] or '0'}
 `;
-/** KEYS: note hash. ARGV: expected ink_rev, ink JSON. CAS on ink_rev only; TTL untouched. */
+/**
+ * KEYS: note hash. ARGV: expected ink_rev, ink JSON, expected note rev. CAS on ink_rev, and the
+ * note rev must still be the one the anchors were built against. Never writes rev or TTL.
+ */
 const INK_WRITE_SCRIPT = `
 if redis.call('EXISTS', KEYS[1]) == 0 then return {'missing'} end
 local rev = tonumber(redis.call('HGET', KEYS[1], 'ink_rev')) or 0
-if rev ~= tonumber(ARGV[1]) then return {'conflict', tostring(rev)} end
+local note = tonumber(redis.call('HGET', KEYS[1], 'rev')) or 0
+if rev ~= tonumber(ARGV[1]) or note ~= tonumber(ARGV[3]) then return {'conflict', tostring(rev)} end
 redis.call('HSET', KEYS[1], 'ink', ARGV[2], 'ink_rev', rev + 1)
 return {'ok', tostring(rev + 1)}
 `;
@@ -782,8 +792,32 @@ export async function readInk(key: string): Promise<{ inkRev: number; raw: strin
   return exists === "1" ? { inkRev: Number(rev) || 0, raw } : null;
 }
 
-export async function commitInk(key: string, ifInkRev: number, json: string): Promise<{ status: "ok"; inkRev: number } | { status: "conflict"; inkRev: number } | { status: "missing" }> {
-  const [status, rev] = await redis.eval<string[], string[]>(INK_WRITE_SCRIPT, [noteKey(key)], [String(ifInkRev), json]);
+export async function commitInk(key: string, ifInkRev: number, json: string, noteRev: number): Promise<{ status: "ok"; inkRev: number } | { status: "conflict"; inkRev: number } | { status: "missing" }> {
+  const [status, rev] = await redis.eval<string[], string[]>(INK_WRITE_SCRIPT, [noteKey(key)], [String(ifInkRev), json, String(noteRev)]);
   if (status === "missing") return { status: "missing" };
   return { status: status === "ok" ? "ok" : "conflict", inkRev: Number(rev) || 0 };
+}
+
+/**
+ * After a content commit, carry ink anchors through the edit exactly as comments are carried
+ * (diff-mapped positions), so a typo fix elsewhere never orphans a stroke. Best effort: if the
+ * ink was not mapped to `fromRev` (a newer edit or stroke raced in), reads fall back to
+ * quote+context matching, as before.
+ */
+async function remapInk(key: string, before: string, after: string, fromRev: number, toRev: number, mode: WriteMode = "overwrite") {
+  if (before === after) return;
+  try {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const ink = await readInk(key);
+      if (!ink) return;
+      const doc = parseInkDoc(ink.raw);
+      if (!doc.strokes.length || (doc.contentRev !== null && doc.contentRev !== fromRev)) return;
+      const anchors = remapAnchors(before, after, doc.strokes.map(stroke => stroke.anchor), mode);
+      const strokes = doc.strokes.map((stroke, index) => ({ ...stroke, anchor: anchors[index] }));
+      const result = await commitInk(key, ink.inkRev, JSON.stringify({ content_rev: toRev, strokes }), toRev);
+      if (result.status !== "conflict") return;
+    }
+  } catch (error) {
+    console.error("ink remap failed", error);
+  }
 }

@@ -533,6 +533,8 @@ body:has(.selection-group, .selection-bar) .scroll-actions { visibility: hidden;
 .ink-toolbar button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .ink-swatch span { width: 18px; height: 18px; border-radius: 50%; background: currentColor; }
 .ink-done { color: var(--background); background: var(--foreground) !important; }
+.ink-error { position: fixed; left: 50%; bottom: calc(76px + env(safe-area-inset-bottom, 0px)); z-index: 23; display: flex; align-items: center; gap: 8px; max-width: calc(100vw - 32px); padding: 6px 6px 6px 14px; transform: translateX(-50%); border-radius: 999px; background: var(--danger); color: var(--background); font-size: var(--text-sm); }
+.ink-error button { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 999px; color: inherit; }
 
 .tap-pending { position: fixed; z-index: 21; display: grid; place-items: center; width: 17px; height: 17px; border-radius: 50%; color: var(--foreground); background: var(--background); outline: 1px solid var(--hairline); pointer-events: none; }
 .tap-pending::after { content: ""; width: 9px; height: 9px; border: 1.5px solid currentColor; border-right-color: transparent; border-radius: 50%; opacity: .55; animation: tap-spin .65s linear infinite; }
@@ -629,3 +631,4 @@ a.byline-folder:hover { text-decoration-thickness: 2px; }
 .note-toast-pill:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .note-toast[data-tone="error"] { border-color: var(--danger); border-top-width: 2px; color: var(--danger); }
 .note-toast[data-tone="error"] .note-toast-message { color: var(--danger); }
+

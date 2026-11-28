@@ -44,7 +44,8 @@ test("validation, anchors, block ids and export", () => {
   const stroke = { id: "stroke-1", kind: "circle", color: "red", width: 3, start, end: start + 9, quote: "paragraph", frame: "box", box: { w: 80, h: 20, lines: 1 }, points: [[0, 0, 0.5], [1, 1, 0.5]], pen: true };
   const strokes = applyInk(content, [], [{ action: "add", stroke }], 1000);
   assert.equal(strokes[0].anchor.exact, "paragraph");
-  assert.throws(() => applyInk(content, strokes, [{ action: "add", stroke }]), /already exists/);
+  // Replaying an add (lost response, 409 retry) is a no-op, not a duplicate or an error.
+  assert.equal(applyInk(content, strokes, [{ action: "add", stroke }]).length, 1);
   assert.throws(() => applyInk(content, [], [{ action: "add", stroke: { ...stroke, quote: "nope" } }]), /changed/);
   assert.throws(() => applyInk(content, [], [{ action: "add", stroke: { ...stroke, kind: "lasso" } }]), /kind/);
   assert.throws(() => applyInk(content, [], [{ action: "add", stroke: { ...stroke, points: [[0, 0, 2], [1, 1, 0]] } }]), /point/);
@@ -100,6 +101,22 @@ test("real Lua: ink CAS, note rev untouched, rename/delete carry it, API export"
     assert.equal(after.annotations[0].block.id, "b3");
     assert.equal(after.annotations[0].quote, "original Markdown");
     assert.equal(await (await get("ink-fixture", "&format=markdown")).text(), "- Underlined “original Markdown” in blue — block b3 (paragraph, line 3)\n");
+    // A typo fix earlier in the sentence makes the marked "the" ambiguous and changes its
+    // context; the ink is diff-remapped with the edit (like comments), so it stays on its word.
+    const typo = "We fix teh typo, then the plan ships.";
+    await notes.writeNote("ink-typo", typo, { ifRev: 0 });
+    const at = typo.indexOf("the plan");
+    const mark = { ...stroke, id: "typo1234", start: at, end: at + 3, quote: "the" };
+    assert.equal((await post({ key: "ink-typo", if_ink_rev: 0, operations: [{ action: "add", stroke: mark }] })).status, 200);
+    const fixed = "We fix the typo, then the plan ships.";
+    await notes.writeNote("ink-typo", fixed, { ifRev: 1 });
+    const remapped = await (await get("ink-typo")).json();
+    assert.equal(remapped.annotations[0].state, "attached");
+    assert.deepEqual(remapped.annotations[0].source, { start: fixed.indexOf("the plan"), end: fixed.indexOf("the plan") + 3 });
+    assert.equal(remapped.ink_rev, 2, "remap is an ink write, not a content write");
+    // Ink writes are bound to the note rev their anchors were built against.
+    assert.equal((await notes.commitInk("ink-typo", 2, "{\"strokes\":[]}", 1)).status, "conflict");
+    assert.equal((await post({ key: "ink-typo", if_ink_rev: 2, operations: [{ action: "add", stroke: mark }] })).status, 200, "replayed add is idempotent");
     // Rename carries ink, delete removes it. Production namespace is never touched.
     assert.deepEqual(await notes.renameNote("ink-fixture", "ink-renamed"), { ok: true });
     assert.equal((await (await get("ink-renamed")).json()).annotations.length, 1);
