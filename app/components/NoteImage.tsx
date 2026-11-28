@@ -4,12 +4,15 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { createPortal } from "react-dom";
 import { EMBED_SCHEME } from "../lib/embedPolicy";
 import { useNoteSession } from "./NoteSession";
+import { usePreview } from "./Preview";
 import { ASSET_SCHEME, externalImageSrc, imageAssetId, reviewImageId } from "../lib/image-review";
 import { ImageReviewCanvas, ImageReviewContext, ImageReviewMarks } from "./ImageReviewCanvas";
 
 export { ASSET_SCHEME };
 const REFRESH_COOLDOWN_MS = 10_000;
 const RECHECK_AFTER_MS = 30 * 60_000;
+// Payout demo notes can outlive the signed-in session on their original Preview host.
+const PREVIEW_PAYOUT_SAMPLE = /^https:\/\/marker-[a-z0-9]{9}-lawrence-luks-projects\.vercel\.app\/samples\/release-review\.png$/;
 
 type AssetUrlsValue = {
   enabled: boolean;
@@ -111,10 +114,14 @@ function Lightbox({ src, alt, onClose }: { src: string; alt: string; onClose: ()
 export function NoteImage({ src, alt = "", title }: { src?: string; alt?: string; title?: string }) {
   const assets = useAssetUrls();
   const review = useContext(ImageReviewContext);
+  const preview = usePreview();
   const [open, setOpen] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   const assetId = imageAssetId(src);
-  const resolved = assetId ? assets?.urls[assetId] ?? null : src ? externalImageSrc(src) : null;
+  const external = src && !assetId ? externalImageSrc(src) : null;
+  // Fetch the bundled copy on this origin, but keep the source URL as the saved mark identity.
+  const displayUrl = preview && external && PREVIEW_PAYOUT_SAMPLE.test(external) ? "/samples/release-review.png" : external;
+  const resolved = assetId ? assets?.urls[assetId] ?? null : displayUrl;
   const imageId = review && src ? reviewImageId(src) : null;
   const [loaded, setLoaded] = useState<{ src: string; width: number; height: number } | null>(null);
   const refresh = assets?.refresh;

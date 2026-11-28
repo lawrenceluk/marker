@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { devices, expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 
 const ALT = "Synthetic release review screen";
@@ -21,7 +22,9 @@ type Point = { x: number; y: number };
 type ImageBounds = Point & { width: number; height: number };
 type ReviewSnapshot = {
   content: string;
-  image_review: { image_id: string; points: Point[] }[];
+  rev: number;
+  review_note: string;
+  image_review: { id: string; image_id: string; points: Point[] }[];
   comments: {
     id: string;
     image_pin?: { image_id: string; point: Point };
@@ -104,10 +107,10 @@ async function loadedInlineImage(page: Page, alt = ALT) {
   return image;
 }
 
-async function openedReview(page: Page) {
-  const dialog = page.getByRole("dialog", { name: ALT, exact: true });
+async function openedReview(page: Page, alt = ALT) {
+  const dialog = page.getByRole("dialog", { name: alt, exact: true });
   await expect(dialog).toBeVisible();
-  const image = dialog.locator("img").and(dialog.getByAltText(ALT, { exact: true }));
+  const image = dialog.locator("img").and(dialog.getByAltText(alt, { exact: true }));
   await expect(image).toBeVisible();
   await expect.poll(() => image.evaluate((img: HTMLImageElement) => [img.naturalWidth, img.naturalHeight])).toEqual([IMAGE_WIDTH, IMAGE_HEIGHT]);
   return { dialog, image };
@@ -336,4 +339,103 @@ test("saved image review stays on Edit inline and in a fresh iPhone WebKit light
   } finally {
     await shortWide.close();
   }
+});
+
+test("original preview wireframe uses the local bundle and keeps URL-keyed marks", async ({ page, request, baseURL }, info) => {
+  const assetPath = "/samples/release-review.png";
+  const original = `https://marker-o4l89vzq6-lawrence-luks-projects.vercel.app${assetPath}`;
+  const external = `https://images.example.test${assetPath}?source=other`;
+  const bundled = new URL(assetPath, baseURL);
+  const alt = "Escrow release wireframe";
+  const externalAlt = "Independent external image";
+  const key = `legacy-preview-wireframe-${info.project.name}-${Date.now()}`;
+  const content = `# Review the payout screen\n\n![${alt}](${original})\n\n![${externalAlt}](${external})\n`;
+  const note = await request.post("/api/content", { data: { key, content } });
+  await expect(note).toBeOK();
+  const before = await reviewSnapshot(request, key);
+  const normalize = ({ x, y }: Point) => ({ x: x / IMAGE_WIDTH, y: y / IMAGE_HEIGHT });
+  const strokeId = randomUUID();
+  const pinId = randomUUID();
+  const saved = await request.post("/api/comments", {
+    data: {
+      key,
+      if_rev: before.rev,
+      review_note: before.review_note,
+      operations: [
+        { action: "draw", id: strokeId, image_id: original, points: INK.map(normalize) },
+        { action: "pin", id: pinId, image_id: original, point: normalize(PIN), text: PIN_TEXT },
+      ],
+    },
+  });
+  await expect(saved).toBeOK();
+  const seeded = await reviewSnapshot(request, key);
+  expect(seeded.image_review).toMatchObject([{ id: strokeId, image_id: original }]);
+  expect(seeded.comments[0]?.image_pin?.image_id).toBe(original);
+
+  const fixture = await request.get(assetPath);
+  await expect(fixture).toBeOK();
+  const fixtureBody = await fixture.body();
+  const blockedRequests: string[] = [];
+  const externalRequests: string[] = [];
+  const bundledResponses: number[] = [];
+  // Intercept every cross-origin request. The legacy preview is deliberately unreachable.
+  await page.route(url => url.origin !== bundled.origin, async route => {
+    const url = route.request().url();
+    if (url === external) {
+      externalRequests.push(url);
+      await route.fulfill({ status: 200, contentType: "image/png", body: fixtureBody });
+      return;
+    }
+    blockedRequests.push(url);
+    await route.abort();
+  });
+  page.on("response", response => {
+    if (response.url() === bundled.href && response.request().resourceType() === "image") {
+      bundledResponses.push(response.status());
+    }
+  });
+
+  await page.goto(`/?key=${key}&persist=1`);
+  await expect(page.getByRole("heading", { name: "Review the payout screen" })).toBeVisible();
+  // The old build renders a role=img placeholder with the same accessible name.
+  const wireframe = page.getByRole("img", { name: alt, exact: true });
+  await expect.poll(
+    () => wireframe.evaluate(element => element instanceof HTMLImageElement
+      ? [element.naturalWidth, element.naturalHeight]
+      : element.textContent?.trim()),
+    { message: "the original preview URL renders the bundled wireframe" },
+  ).toEqual([IMAGE_WIDTH, IMAGE_HEIGHT]);
+  await expect(wireframe).toHaveJSProperty("currentSrc", bundled.href);
+  expect(bundledResponses).toContain(200);
+  expect(blockedRequests).toEqual([]);
+
+  const externalImage = await loadedInlineImage(page, externalAlt);
+  await expect(externalImage).toHaveJSProperty("currentSrc", external);
+  expect(externalRequests.length).toBeGreaterThan(0);
+  await expect(imageOpener(page, externalAlt).locator(".image-review-ink, .image-review-pin")).toHaveCount(0);
+
+  await page.reload();
+  const inline = await loadedInlineImage(page, alt);
+  const opener = imageOpener(page, alt);
+  await expect(inline).toHaveJSProperty("currentSrc", bundled.href);
+  await expectStrokeOnEdit(opener.locator(".image-review-ink path").last(), inline);
+  await expectPinOnEdit(opener.locator(".image-review-pin"), await bounds(inline), "legacy URL inline");
+  await opener.screenshot({ path: info.outputPath("legacy-wireframe-inline.png") });
+  if (info.project.name === "iphone-webkit") await opener.tap();
+  else await opener.click();
+
+  const { dialog, image } = await openedReview(page, alt);
+  await expect(image).toHaveJSProperty("currentSrc", bundled.href);
+  await expectStrokeOnEdit(dialog.locator(".image-review-ink path").last(), image);
+  const pin = dialog.getByRole("button", { name: /^Open pin / });
+  await expectPinOnEdit(pin, await bounds(image), "legacy URL lightbox");
+  if (info.project.name === "iphone-webkit") await pin.tap();
+  else await pin.click();
+  await expect(page.getByRole("dialog", { name: "Comment thread" }).getByText(PIN_TEXT, { exact: true })).toBeVisible();
+  expect(blockedRequests).toEqual([]);
+
+  const reopened = await reviewSnapshot(request, key);
+  expect(reopened.content).toBe(content);
+  expect(reopened.image_review).toEqual(seeded.image_review);
+  expect(reopened.comments).toEqual(seeded.comments);
 });
