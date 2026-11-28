@@ -3,20 +3,22 @@
 import {
   useCallback,
   useEffect,
+  useEffectEvent,
   useMemo,
   useRef,
   useState,
   type ReactNode,
 } from "react";
 import { flushSync } from "react-dom";
-import { Check, MessageCircle, MessageSquarePlus, Minus, Plus, RotateCcw, Search, Send, SmilePlus, X } from "lucide-react";
+import { Check, MessageCircle, Highlighter, MessageSquarePlus, Minus, Plus, RotateCcw, Search, Send, SmilePlus, X } from "lucide-react";
 import dynamic from "next/dynamic";
 
 import { ContentViewer, type ResponseChange } from "./ContentViewer";
 import { ToolbarButton, toolbarButtonClass } from "./ToolbarButton";
+import { closeMenu } from "./ToolbarMenu";
 import { SelectionActionButton } from "./SelectionActionButton";
 import { GROUP_HEIGHT, SELECTION_BAR_CLEARANCE, marginSpot, plainQuote, selectionBubble, selectionRevealScroll } from "../lib/comment-presentation";
-import { selectSourceRange, sourceSelection, tapSourceOffset } from "../lib/comment-markup";
+import { COMMENT_BLOCK, commentAnchorAtPoint, selectSourceRange, sourceSelection, tapSourceOffset } from "../lib/comment-markup";
 import { adjacentSizeCandidate, heuristicRanking, tapCandidates, tapContext, type TapCandidate } from "../lib/tap-select";
 import type { CommentOperation, LocatedThread } from "../lib/comments";
 import type { DisplayFrontMatter } from "../lib/frontmatterBody";
@@ -24,7 +26,10 @@ import { reactionBlocksFromMarkdown, type ResponseEntry } from "../lib/reactionB
 import { DEFAULT_EMOJI } from "../lib/emoji-suggestions";
 import { apiErrorMessage, isNoteSwitchedResponse, readJsonSafe } from "../lib/noteClient";
 import { useNoteSession } from "./NoteSession";
+import type { InkSnapshot } from "./InkLayer";
 
+// Loaded only when a note has ink or draw mode is turned on, so plain notes ship no ink code.
+const InkLayer = dynamic(() => import("./InkLayer"), { ssr: false });
 const NoteEmojiPicker = dynamic(() => import("./NoteEmojiPicker"), {
   ssr: false,
   loading: () => <p role="status" className="text-muted">Loading emoji…</p>,
@@ -39,15 +44,11 @@ type Snapshot = {
 };
 type RankAnswer = { ranking: number[]; emojis?: string[]; suggested?: boolean };
 type AutoSelection = { candidates: TapCandidate[]; ranking: number[]; index: number; requestId: number };
-type Selection = {
-  start: number;
-  end: number;
-  x: number;
-  y: number;
-  size: number;
-  above?: boolean;
-  text: string;
-};
+type CommentAnchor = { start: number; end: number; text: string };
+type Selection = CommentAnchor & { x: number; y: number };
+const COMMENT_HOLD_MS = 500;
+const COMMENT_HOLD_SLOP = 10;
+const INTERACTIVE = "a, button, input, textarea, select, label, [contenteditable], [role='button']";
 /** Regions that own their taps; React events from the portaled lightbox still bubble here. */
 const TAP_IGNORE = ".note-image, .note-image-placeholder, .note-lightbox, .note-embed, .note-embed-dialog";
 export function CommentedViewer({
@@ -67,7 +68,7 @@ export function CommentedViewer({
   onChange: (content: string, rev: number, responses: ResponseEntry[], frontMatter?: DisplayFrontMatter | null) => Promise<void>;
   onRevision: (rev: number) => void;
   onComposingChange: (composing: boolean) => void;
-  toolbar: (commentsButton: ReactNode) => ReactNode;
+  toolbar: (commentsButton: ReactNode, drawItem?: ReactNode) => ReactNode;
 }) {
   const { noteFetch } = useNoteSession();
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
@@ -99,7 +100,12 @@ export function CommentedViewer({
   const reactionSaveDelay = useRef(0);
   const readVersion = useRef(0);
   const root = useRef<HTMLDivElement>(null);
+  const [rootElement, setRootElement] = useState<HTMLDivElement | null>(null);
+  const [drawing, setDrawing] = useState(false);
+  const [ink, setInk] = useState<InkSnapshot | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
+  const heldComment = useRef<{ anchor: CommentAnchor; content: string } | null>(null);
+  const restoredHoldSelection = useRef<CommentAnchor | null>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const threads = snapshot?.rev === rev ? snapshot.comments : [];
   const thread = threads.find((t) => t.id === active);
@@ -141,14 +147,31 @@ export function CommentedViewer({
     void load(controller.signal);
     return () => controller.abort();
   }, [load, rev]);
+  useEffect(() => {
+    // Ink has its own ink_rev; re-read it when the content changes so anchors re-locate.
+    const controller = new AbortController();
+    void noteFetch("/api/annotations", { cache: "no-store", signal: controller.signal })
+      .then(async response => {
+        const data = await readJsonSafe(response);
+        if (!controller.signal.aborted && response.ok && Array.isArray(data.strokes)) {
+          const next = { ink_rev: data.ink_rev as number, strokes: data.strokes as InkSnapshot["strokes"] };
+          // A save can commit while this GET is in flight; never step back to an older ink_rev.
+          // (Equal revs keep local optimistic strokes; the layer re-locates against current content.)
+          setInk(prev => prev && prev.ink_rev >= next.ink_rev ? prev : next);
+        }
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [noteFetch, rev]);
 
   useEffect(() => {
-    if (selectionStart === undefined || selectionEnd === undefined) return;
+    if (active || selectionStart === undefined || selectionEnd === undefined) return;
     const key = `${rev}:${selectionStart}:${selectionEnd}`;
     if (emojiSuggestionKey.current === key) return;
     emojiSuggestionKey.current = key;
     setSuggestedEmojis(DEFAULT_EMOJI);
     const controller = new AbortController();
+    let finished = false;
     void fetch("/api/emoji-suggest", {
       method: "POST", headers: { "Content-Type": "application/json" }, cache: "no-store",
       body: JSON.stringify({ selection: content.slice(selectionStart, selectionEnd), context: tapContext(content, selectionStart) }),
@@ -157,18 +180,46 @@ export function CommentedViewer({
       if (!controller.signal.aborted && emojiSuggestionKey.current === key &&
         Array.isArray(data?.emojis) && data.emojis.length === 3 && data.emojis.every((emoji: unknown) => typeof emoji === "string"))
         setSuggestedEmojis(data.emojis);
-    }).catch(() => {});
-    return () => controller.abort();
-  }, [selectionStart, selectionEnd, content, rev]);
+    }).catch(() => {}).finally(() => { finished = true; });
+    return () => {
+      controller.abort();
+      if (!finished && emojiSuggestionKey.current === key) emojiSuggestionKey.current = "";
+    };
+  }, [active, selectionStart, selectionEnd, content, rev]);
+
+  const holdDocument = useEffectEvent(() => drawing ? null : { rev, content });
+  const openHeldComment = useEffectEvent((anchor: CommentAnchor, x: number, y: number) => {
+    open("new", { left: x, bottom: y }, anchor);
+  });
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>;
+    let restoredViewportTimer: ReturnType<typeof setTimeout> | undefined;
+    let wheelScroll: { y: number; direction: number; at: number } | null = null;
     let frame = 0;
     let revealUntil = 0;
     let shown: { start: number; end: number } | null = null;
     let held = false;
     let keyHeld = false;
     let touch = window.matchMedia("(pointer: coarse)").matches;
+    let hold: {
+      block: HTMLElement;
+      target: Element;
+      anchor: CommentAnchor;
+      touch: Touch;
+      startedAt: number;
+      note: { rev: number; content: string };
+    } | null = null;
+    function clearHold() {
+      hold?.block.classList.remove("comment-hold");
+      hold = null;
+    }
+    function moved(press: Touch, current: Touch) {
+      return Math.hypot(press.clientX - current.clientX, press.clientY - current.clientY) > COMMENT_HOLD_SLOP;
+    }
+    function suppressNativeHold(event: Event) {
+      if (hold && event.target instanceof Node && hold.block.contains(event.target)) event.preventDefault();
+    }
     function hitTesting(enabled: boolean) {
       document.querySelectorAll<HTMLElement>(".comment-selection, .emoji-selection").forEach(button => {
         button.style.pointerEvents = enabled ? "" : "none";
@@ -216,7 +267,7 @@ export function CommentedViewer({
             parseFloat(root.current ? getComputedStyle(root.current).getPropertyValue("--selection-safe-right") : "0") || 0,
           )
         : null;
-      if (source && bubble && touch && settled && !held && range && root.current) {
+      if (source && bubble && touch && settled && !held && !restoredHoldSelection.current && range && root.current) {
         // Only after settling: a selection ending behind the bottom bar scrolls up so its end
         // shows above the bar. Mobile bottom padding makes this possible even at the document
         // end. Never fight an active native handle drag.
@@ -245,7 +296,7 @@ export function CommentedViewer({
       shown = source && spot ? source : null;
       setSelection(
         source && spot
-          ? { ...source, x: spot.x, y: spot.y, size: GROUP_HEIGHT, text: window.getSelection()?.toString() ?? "" }
+          ? { ...source, x: spot.x, y: spot.y, text: window.getSelection()?.toString() ?? "" }
           : null,
       );
     }
@@ -261,7 +312,13 @@ export function CommentedViewer({
       if (dialog.current?.open || emojiOpenRef.current) return;
       if (pendingTap.current) { hitTesting(false); setSelection(null); return; }
       const source = root.current ? sourceSelection(root.current) : null;
-      if (!source) return hide();
+      if (!source) {
+        restoredHoldSelection.current = null;
+        return hide();
+      }
+      const restored = restoredHoldSelection.current;
+      if (restored && (restored.start !== source.start || restored.end !== source.end))
+        restoredHoldSelection.current = null;
       if (autoSelection.current) { position(true, true); return; }
       if (touch && shown && source.start < shown.end && source.end > shown.start) {
         // iOS often exposes only selectionchange for native handle drags.
@@ -278,6 +335,7 @@ export function CommentedViewer({
       }
     }
     function beginTouch() {
+      restoredHoldSelection.current = null;
       touch = true;
       held = true;
       // Native handles cannot reliably be distinguished from a fresh long press
@@ -293,6 +351,7 @@ export function CommentedViewer({
     }
     function pointerStart(event: PointerEvent) {
       if (event.button !== 0 || onBubble(event)) return;
+      restoredHoldSelection.current = null;
       if (emojiOpenRef.current) {
         window.getSelection()?.removeAllRanges();
         hide();
@@ -314,15 +373,56 @@ export function CommentedViewer({
       if (!suppressDoubleClick.current) position();
     }
     function touchStart(event: TouchEvent) {
+      clearHold();
       if (onBubble(event)) return;
       beginTouch();
+      if (event.touches?.length !== 1 || dialog.current?.open || window.getSelection()?.isCollapsed === false) return;
+      const touch = event.touches[0];
+      if ((touch as Touch & { touchType?: string }).touchType === "stylus") return;
+      const target = event.target;
+      if (!(target instanceof Element) || target.closest(`${INTERACTIVE}, ${TAP_IGNORE}`)) return;
+      const block = target.closest<HTMLElement>(COMMENT_BLOCK);
+      if (!block || !root.current?.contains(block)) return;
+      const note = holdDocument();
+      if (!note) return;
+      const anchor = commentAnchorAtPoint(block, target, touch.clientX, touch.clientY, note.content);
+      if (!anchor) return;
+      hold = { block, target, anchor, touch, startedAt: performance.now(), note };
+      block.classList.add("comment-hold");
+    }
+    function touchMove(event: TouchEvent) {
+      if (!hold) return;
+      const finger = event.touches[0];
+      if (event.touches.length !== 1 || finger.identifier !== hold.touch.identifier || moved(hold.touch, finger)) {
+        lastTouchTap.current = null;
+        clearHold();
+      }
     }
     function touchEnd(event: TouchEvent) {
+      const press = hold;
+      clearHold();
       if (onBubble(event) || !held || event.touches.length) return;
       held = false;
+      if (press && event.cancelable && performance.now() - press.startedAt >= COMMENT_HOLD_MS) {
+        const finger = Array.from(event.changedTouches).find(touch => touch.identifier === press.touch.identifier);
+        const note = holdDocument();
+        if (finger && !moved(press.touch, finger) && note && note.rev === press.note.rev &&
+          note.content === press.note.content && root.current?.contains(press.target) && !dialog.current?.open) {
+          // Only claim a completed hold. Release retains the user activation needed for iOS focus.
+          event.preventDefault();
+          lastTouchTap.current = null;
+          hide();
+          openHeldComment(press.anchor, press.touch.clientX, press.touch.clientY);
+          return;
+        }
+      }
       settle();
     }
     function keyboard(event: KeyboardEvent) {
+      if (event.type === "keydown") {
+        clearHold();
+        restoredHoldSelection.current = null;
+      }
       if (event.key === "Escape" && emojiOpenRef.current) {
         emojiOpenRef.current = false;
         setEmojiOpen(false);
@@ -349,10 +449,13 @@ export function CommentedViewer({
       if (!keyHeld) settle();
     }
     function cancel() {
+      clearHold();
+      restoredHoldSelection.current = null;
       held = keyHeld = false;
       hide();
     }
     function pointerCancel(event: PointerEvent) {
+      clearHold();
       // iOS can hand a long press to native selection before the finger lifts.
       if (event.pointerType === "touch") {
         if (shown) settle();
@@ -360,11 +463,13 @@ export function CommentedViewer({
       } else cancel();
     }
     function touchCancel() {
+      clearHold();
       held = false;
       if (shown) settle();
       else hide();
     }
-    function viewport() {
+    function viewport(event?: Event) {
+      clearHold();
       const view = window.visualViewport;
       const bottom = view ? view.offsetTop + view.height : window.innerHeight;
       setVisualBottom(bottom);
@@ -376,13 +481,51 @@ export function CommentedViewer({
         "--comment-viewport",
         `${view?.height ?? window.innerHeight}px`,
       );
-      if (!emojiOpenRef.current && performance.now() >= revealUntil) hide();
+      if (!emojiOpenRef.current && performance.now() >= revealUntil) {
+        hide();
+        // Keyboard dismissal can resize and pan the viewport without a selectionchange.
+        // Keep this refresh independent of the selection timer cancelled by scrolling.
+        if (restoredHoldSelection.current &&
+          (event?.type === "resize" || (event?.type === "scroll" && restoredViewportTimer))) {
+          clearTimeout(restoredViewportTimer);
+          restoredViewportTimer = setTimeout(() => {
+            restoredViewportTimer = undefined;
+            if (!restoredHoldSelection.current || emojiOpenRef.current) return;
+            position();
+            hitTesting(true);
+          }, 350);
+        }
+      }
     }
-    function scroll() {
+    function settlePageWheel() {
+      if (!wheelScroll || window.scrollY === wheelScroll.y) return;
+      if (performance.now() - wheelScroll.at < 150 &&
+        Math.sign(window.scrollY - wheelScroll.y) === wheelScroll.direction)
+        restoredHoldSelection.current = null;
+      wheelScroll = null;
+    }
+    function scroll(event: Event) {
+      clearHold();
+      if (event.target instanceof Element && root.current?.contains(event.target) &&
+        event.target.matches(".prose-table, .code-block pre")) {
+        // Keyboard panning moves the viewport, not the note's internal scrollers.
+        restoredHoldSelection.current = null;
+      }
+      settlePageWheel();
       if (performance.now() < revealUntil) return;
       // Focusing and scrolling inside the picker can move the visual viewport.
       // Outside taps still dismiss the bar through pointerStart.
       if (!emojiOpenRef.current) hide();
+    }
+    function wheel(event: WheelEvent) {
+      // A preceding wheel may have moved the page before its scroll event arrives.
+      settlePageWheel();
+      wheelScroll = null;
+      const page = document.scrollingElement;
+      if (!restoredHoldSelection.current || !page || !event.deltaY || event.ctrlKey) return;
+      const y = window.scrollY;
+      const canScroll = event.deltaY < 0 ? y > 0 : Math.ceil(y) < page.scrollHeight - page.clientHeight;
+      if (canScroll) wheelScroll = { y, direction: Math.sign(event.deltaY), at: performance.now() };
     }
     viewport();
     document.addEventListener("selectionchange", changed);
@@ -390,31 +533,41 @@ export function CommentedViewer({
     document.addEventListener("pointerup", pointerEnd, true);
     document.addEventListener("mouseup", mouseEnd, true);
     document.addEventListener("touchstart", touchStart, { capture: true, passive: true });
-    document.addEventListener("touchend", touchEnd, true);
+    document.addEventListener("touchmove", touchMove, { capture: true, passive: true });
+    document.addEventListener("touchend", touchEnd, { capture: true, passive: false });
+    document.addEventListener("selectstart", suppressNativeHold, true);
+    document.addEventListener("contextmenu", suppressNativeHold, true);
     document.addEventListener("pointercancel", pointerCancel, true);
     document.addEventListener("touchcancel", touchCancel, true);
     document.addEventListener("keydown", keyboard, true);
     document.addEventListener("keyup", keyboard, true);
     window.addEventListener("blur", cancel);
     window.addEventListener("scroll", scroll, true);
+    window.addEventListener("wheel", wheel, { capture: true, passive: true });
     window.visualViewport?.addEventListener("resize", viewport);
     window.visualViewport?.addEventListener("scroll", viewport);
     return () => {
+      clearHold();
       rankAbort.current?.abort();
       clearTimeout(timer);
+      clearTimeout(restoredViewportTimer);
       cancelAnimationFrame(frame);
       document.removeEventListener("selectionchange", changed);
       document.removeEventListener("pointerdown", pointerStart, true);
       document.removeEventListener("pointerup", pointerEnd, true);
       document.removeEventListener("mouseup", mouseEnd, true);
       document.removeEventListener("touchstart", touchStart, true);
+      document.removeEventListener("touchmove", touchMove, true);
       document.removeEventListener("touchend", touchEnd, true);
+      document.removeEventListener("selectstart", suppressNativeHold, true);
+      document.removeEventListener("contextmenu", suppressNativeHold, true);
       document.removeEventListener("pointercancel", pointerCancel, true);
       document.removeEventListener("touchcancel", touchCancel, true);
       document.removeEventListener("keydown", keyboard, true);
       document.removeEventListener("keyup", keyboard, true);
       window.removeEventListener("blur", cancel);
       window.removeEventListener("scroll", scroll, true);
+      window.removeEventListener("wheel", wheel, true);
       window.visualViewport?.removeEventListener("resize", viewport);
       window.visualViewport?.removeEventListener("scroll", viewport);
     };
@@ -504,7 +657,7 @@ export function CommentedViewer({
     if (next !== undefined) chooseAuto(next);
   }
 
-  function open(id: string, rect: { left: number; bottom: number }) {
+  function open(id: string, rect: { left: number; bottom: number }, anchor?: CommentAnchor) {
     emojiOpenRef.current = false;
     setEmojiOpen(false);
     rankAbort.current?.abort();
@@ -512,9 +665,11 @@ export function CommentedViewer({
     autoSelection.current = null;
     pendingTap.current = false;
     setPending(null);
+    heldComment.current = anchor ? { anchor, content } : null;
     // Mount and focus inside the tap's user activation, not an effect/timeout:
     // iOS can then show the keyboard without another tap on the field.
     flushSync(() => {
+      if (anchor) setSelection({ ...anchor, x: rect.left, y: rect.bottom });
       setActive(id);
       setDraft("");
       setError("");
@@ -555,7 +710,10 @@ export function CommentedViewer({
       emojiOpenRef.current = false;
       setEmojiOpen(false);
       setShowEmojiPicker(false);
-      if (operation.action === "create") dialog.current?.close();
+      if (operation.action === "create") {
+        heldComment.current = null;
+        dialog.current?.close();
+      }
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -622,7 +780,7 @@ export function CommentedViewer({
   }, [blocks, reactionBusy, reactionError, reactionDrafts, snapshot, rev, writeResponses]);
   return (
     <>
-      {toolbar(
+      {toolbar(<>
         <ToolbarButton
           label={`Comments (${openCount} open)`}
           onClick={(e) => {
@@ -636,15 +794,23 @@ export function CommentedViewer({
               {openCount}
             </span>
           )}
-        </ToolbarButton>,
-      )}
+        </ToolbarButton>
+      </>, (
+        // The note toolbar is capped at five actions; drawing lives in More (the ink toolbar has Done).
+        <button type="button" className="toolbar-menu-item" aria-pressed={drawing} onClick={event => {
+          closeMenu(event.currentTarget);
+          setDrawing(value => !value);
+          setSelection(null);
+          window.getSelection()?.removeAllRanges();
+        }}><Highlighter size={18} aria-hidden="true" />{drawing ? "Stop drawing" : "Draw on note"}</button>
+      ))}
       {error && !active && (
         <p role="alert" className="mb-3 text-sm text-danger">
           {error}
         </p>
       )}
       <div
-        ref={root}
+        ref={element => { root.current = element; setRootElement(element); }}
         className="tap-select"
         onMouseDownCapture={(e) => {
           if ((e.target as HTMLElement).closest(TAP_IGNORE)) return;
@@ -662,7 +828,7 @@ export function CommentedViewer({
           }
         }}
         onClick={(e) => {
-          if ((e.target as HTMLElement).closest(TAP_IGNORE)) { lastTouchTap.current = null; return; }
+          if ((e.target as HTMLElement).closest(`${INTERACTIVE}, ${TAP_IGNORE}`)) { lastTouchTap.current = null; return; }
           if (window.getSelection()?.toString()) { lastTouchTap.current = null; return; }
           const mark = (e.target as HTMLElement).closest<HTMLElement>(
             "[data-comments]",
@@ -673,10 +839,6 @@ export function CommentedViewer({
             return;
           }
           if (!window.matchMedia("(pointer: coarse)").matches) return;
-          if ((e.target as HTMLElement).closest("a, button, input, textarea, select, [contenteditable], [role='button']")) {
-            lastTouchTap.current = null;
-            return;
-          }
           const now = performance.now();
           const previous = lastTouchTap.current;
           const nearby = previous && now - previous.at <= 350 && now - previous.at >= 0 &&
@@ -687,6 +849,9 @@ export function CommentedViewer({
         }}
       >
         <ContentViewer content={content} markdown={markdown} reactionBlocks={blocks} comments={threads} responses={visibleResponses} drafts={reactionDrafts} onReaction={changeReaction} onTextFocus={setReactionTextFocused} busy={!snapshot || snapshot.rev !== rev} />
+        {rootElement && (drawing || !!ink?.strokes.length) && (
+          <InkLayer root={rootElement} content={content} drawing={drawing} snapshot={ink ?? { ink_rev: 0, strokes: [] }} onSnapshot={setInk} onDone={() => setDrawing(false)} />
+        )}
       </div>
       {/* Saving is silent on screen (screen readers still hear it); only a failure shows. */}
       {blocks.length > 0 && (reactionError
@@ -771,9 +936,15 @@ export function CommentedViewer({
         className="comment-sheet"
         aria-label={active === "list" ? "Comments" : "Comment thread"}
         onClose={() => {
+          const held = heldComment.current;
+          heldComment.current = null;
           setActive(null);
           setSelection(null);
           setShowEmojiPicker(false);
+          // Dismissing an unsent hold comment leaves a selection to extend or copy.
+          if (held && held.content === content && root.current &&
+            selectSourceRange(root.current, held.anchor.start, held.anchor.end))
+            restoredHoldSelection.current = held.anchor;
         }}
         onPointerDown={(e) => {
           if (e.target === e.currentTarget) {

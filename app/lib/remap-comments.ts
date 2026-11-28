@@ -10,6 +10,18 @@ export function remapComments(
   mode: "overwrite" | "append" | "prepend" = "overwrite",
 ): Thread[] {
   if (before === after || !threads.length) return threads;
+  const anchors = remapAnchors(before, after, threads.map(thread => thread.anchor), mode);
+  return threads.map((thread, index) => ({ ...thread, anchor: anchors[index] }));
+}
+
+/** The same content-edit remap for any anchored item (comments, ink strokes). */
+export function remapAnchors(
+  before: string,
+  after: string,
+  anchors: Anchor[],
+  mode: "overwrite" | "append" | "prepend" = "overwrite",
+): Anchor[] {
+  if (before === after || !anchors.length) return anchors;
   // Operation-aware diffs remove ambiguity when identical text is prepended/appended.
   const equal = { value: before, added: false, removed: false };
   const changes =
@@ -28,10 +40,7 @@ export function remapComments(
             equal,
           ]
         : diffChars(before, after, { timeout: 50, maxEditLength: 2048 });
-  return threads.map((thread) => ({
-    ...thread,
-    anchor: mapAnchor(before, after, thread.anchor, changes),
-  }));
+  return anchors.map(anchor => mapAnchor(before, after, anchor, changes));
 }
 
 export function mapAnchor(
