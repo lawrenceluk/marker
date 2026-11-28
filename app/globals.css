@@ -615,3 +615,124 @@ a.byline-folder:hover { text-decoration-thickness: 2px; }
 .note-toast-pill:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .note-toast[data-tone="error"] { border-color: var(--danger); border-top-width: 2px; color: var(--danger); }
 .note-toast[data-tone="error"] .note-toast-message { color: var(--danger); }
+
+/* Review keeps the image and ink in one plane, with controls sized to the viewport. */
+.note-lightbox.image-review {
+  padding: max(0.5rem, env(safe-area-inset-top)) max(0.5rem, env(safe-area-inset-right)) max(0.5rem, env(safe-area-inset-bottom)) max(0.5rem, env(safe-area-inset-left));
+  background: var(--slab);
+  color: var(--on-slab);
+  cursor: auto;
+  overflow: hidden;
+}
+.note-lightbox.image-review[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: stretch;
+  justify-content: stretch;
+  gap: 0.5rem;
+}
+.image-review-toolbar, .image-review-group, .image-review-feedback {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+.image-review-toolbar { gap: 0.25rem 0.75rem; }
+.image-review-toolbar button, .image-review-feedback button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 0.5rem;
+  border-radius: 0.375rem;
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+.image-review-toolbar button[aria-pressed="true"] { background: var(--on-slab); color: var(--slab); }
+.image-review-toolbar button:disabled { opacity: 0.45; cursor: default; }
+.image-review :is(button, [tabindex]):focus-visible { outline: 2px solid currentColor; outline-offset: -3px; }
+.image-review-close { margin-left: auto; }
+.image-review-surface {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  min-width: 0;
+  touch-action: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  background: var(--lightbox);
+  cursor: grab;
+}
+.image-review-surface[data-mode="pan"]:active { cursor: grabbing; }
+.image-review-surface:is([data-mode="draw"], [data-mode="pin"]) { cursor: crosshair; }
+.image-review-plane { position: absolute; }
+.image-review-plane :is(img, .image-review-ink) {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.image-review-plane img { object-fit: fill; }
+.image-review-pin {
+  position: absolute;
+  width: 44px;
+  height: 44px;
+  transform: translate(-50%, -50%);
+  cursor: pointer;
+  color: #292420;
+  --pin-fill: #ffd166;
+}
+/* Center the touch target on the marked pixel. Lift the label away from the detail. */
+.image-review-pin::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 7px;
+  height: 7px;
+  transform: translate(-50%, -50%);
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px var(--pin-fill);
+}
+.image-review-pin::after {
+  content: "";
+  position: absolute;
+  left: calc(50% + 1px);
+  bottom: calc(50% + 3px);
+  height: 15px;
+  border-left: 2px solid currentColor;
+  transform-origin: bottom;
+  transform: rotate(32deg);
+}
+.image-review-pin > span {
+  position: absolute;
+  z-index: 1;
+  left: calc(50% + 4px);
+  bottom: calc(50% + 14px);
+  display: grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 3px;
+  border: 1.5px solid currentColor;
+  border-radius: 10px;
+  background: var(--pin-fill);
+  font-size: 12px;
+  font-weight: 650;
+}
+.image-review-pin:disabled, .image-review-pin-draft { pointer-events: none; }
+.image-review-pin[data-resolved] { --pin-fill: #fbf8f2; }
+.image-review-pin-draft > span { border-style: dashed; }
+.image-review-feedback {
+  min-height: 1.5rem;
+  font-size: var(--text-xs);
+  color: var(--on-slab-muted);
+}
+.image-review-feedback button { text-decoration: underline; }
+.image-review-message { position: absolute; inset: 0; display: grid; place-items: center; }

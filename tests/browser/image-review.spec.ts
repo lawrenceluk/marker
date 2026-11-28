@@ -1,0 +1,270 @@
+import { devices, expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
+
+const ALT = "Synthetic release review screen";
+const PIN_TEXT = "Clarify what Edit changes on this release.";
+const TEXT_COMMENT = "Keep the release checklist before the image.";
+const IMAGE_WIDTH = 960;
+const IMAGE_HEIGHT = 600;
+// Independently measured on public/samples/release-review.png (source pixels).
+const EDIT = { left: 817, top: 382, right: 882, bottom: 417 };
+const PIN = { x: (EDIT.left + EDIT.right) / 2, y: (EDIT.top + EDIT.bottom) / 2 };
+const INK = [
+  { x: EDIT.left - 14, y: EDIT.top - 10 },
+  { x: EDIT.right + 14, y: EDIT.top - 10 },
+  { x: EDIT.right + 14, y: EDIT.bottom + 10 },
+  { x: EDIT.left - 14, y: EDIT.bottom + 10 },
+  { x: EDIT.left - 14, y: EDIT.top - 10 },
+];
+
+type Point = { x: number; y: number };
+type ImageBounds = Point & { width: number; height: number };
+type ReviewSnapshot = {
+  content: string;
+  image_review: { image_id: string; points: Point[] }[];
+  comments: {
+    id: string;
+    image_pin?: { image_id: string; point: Point };
+    messages: { author: string; text: string }[];
+  }[];
+};
+
+function toScreen(image: ImageBounds, source: Point): Point {
+  return {
+    x: image.x + (source.x / IMAGE_WIDTH) * image.width,
+    y: image.y + (source.y / IMAGE_HEIGHT) * image.height,
+  };
+}
+
+function toSource(image: ImageBounds, screen: Point): Point {
+  return {
+    x: ((screen.x - image.x) / image.width) * IMAGE_WIDTH,
+    y: ((screen.y - image.y) / image.height) * IMAGE_HEIGHT,
+  };
+}
+
+function fromNormalized(point: Point): Point {
+  return { x: point.x * IMAGE_WIDTH, y: point.y * IMAGE_HEIGHT };
+}
+
+async function bounds(locator: Locator) {
+  const box = await locator.boundingBox();
+  expect(box, "element has a measurable browser bounding box").not.toBeNull();
+  return box!;
+}
+
+async function seedNote(request: APIRequestContext, key: string) {
+  const introduction = "Release checklist";
+  const create = await request.post("/api/content", { data: { key, content: introduction } });
+  await expect(create).toBeOK();
+  const fixture = await request.get("/samples/release-review.png");
+  await expect(fixture).toBeOK();
+  const upload = await request.post("/api/assets", {
+    data: { key, content_type: "image/png", data_base64: (await fixture.body()).toString("base64") },
+  });
+  await expect(upload).toBeOK();
+  const { asset_id: assetId } = await upload.json();
+  const imageId = `marker-asset:${assetId}`;
+  const content = `${introduction}\n\n![${ALT}](${imageId})`;
+  const write = await request.post("/api/content", { data: { key, content } });
+  await expect(write).toBeOK();
+  const { rev } = await write.json();
+  const comment = await request.post("/api/comments", {
+    data: {
+      key,
+      if_rev: rev,
+      operations: [{ action: "create", start: 0, end: introduction.length, text: TEXT_COMMENT }],
+    },
+  });
+  await expect(comment).toBeOK();
+  return { content, imageId };
+}
+
+async function reviewSnapshot(request: APIRequestContext, key: string): Promise<ReviewSnapshot> {
+  const response = await request.get(`/api/comments?key=${key}&status=all`);
+  await expect(response).toBeOK();
+  return response.json();
+}
+
+async function openImage(page: Page, url: string) {
+  await page.goto(url);
+  const opener = page.getByRole("button", { name: `Open image: ${ALT}`, exact: true });
+  await expect.poll(() => opener.locator("img").evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(IMAGE_WIDTH);
+  await opener.tap();
+  const dialog = page.getByRole("dialog", { name: ALT, exact: true });
+  await expect(dialog).toBeVisible();
+  const image = dialog.locator("img").and(dialog.getByAltText(ALT, { exact: true }));
+  await expect(image).toBeVisible();
+  await expect.poll(() => image.evaluate((img: HTMLImageElement) => [img.naturalWidth, img.naturalHeight])).toEqual([IMAGE_WIDTH, IMAGE_HEIGHT]);
+  return { dialog, image };
+}
+
+async function drag(page: Page, points: Point[]) {
+  // Playwright WebKit exposes touch taps but no touch drag API. This drives the
+  // browser's real pointer sequence with an emulated mouse, including capture.
+  await page.mouse.move(points[0].x, points[0].y);
+  await page.mouse.down();
+  for (const point of points.slice(1)) {
+    await page.mouse.move(point.x, point.y, { steps: 8 });
+  }
+  await page.mouse.up();
+}
+
+async function panTowardEdit(page: Page, stage: Locator, image: Locator) {
+  const visible = await bounds(stage);
+  const center = { x: visible.x + visible.width / 2, y: visible.y + visible.height / 2 };
+  // Zoom about the middle, then move the off-centre landmark into view. Bound
+  // each swipe so it ends inside the stage, including on the narrow phone.
+  for (let swipe = 0; swipe < 4; swipe++) {
+    const box = await bounds(image);
+    const landmark = toScreen(box, PIN);
+    const dx = center.x - landmark.x;
+    const dy = center.y - landmark.y;
+    if (Math.abs(dx) < visible.width / 4 && Math.abs(dy) < visible.height / 4) break;
+    await drag(page, [center, {
+      x: center.x + Math.sign(dx) * Math.min(Math.abs(dx), visible.width / 3),
+      y: center.y + Math.sign(dy) * Math.min(Math.abs(dy), visible.height / 3),
+    }]);
+  }
+  const box = await bounds(image);
+  for (const point of INK.map(point => toScreen(box, point))) {
+    expect(point.x).toBeGreaterThan(visible.x + 12);
+    expect(point.x).toBeLessThan(visible.x + visible.width - 12);
+    expect(point.y).toBeGreaterThan(visible.y + 12);
+    expect(point.y).toBeLessThan(visible.y + visible.height - 12);
+  }
+  return box;
+}
+
+async function expectStrokeOnEdit(stroke: Locator, image: Locator) {
+  await expect(stroke).toBeVisible();
+  const imageBox = await bounds(image);
+  expect(imageBox.width / imageBox.height, "zoom preserves the fixture's aspect ratio").toBeCloseTo(IMAGE_WIDTH / IMAGE_HEIGHT, 2);
+  const samples = await stroke.evaluate((element: SVGGeometryElement) => {
+    const matrix = element.getScreenCTM()!;
+    const length = element.getTotalLength();
+    return Array.from({ length: 65 }, (_, index) => {
+      const point = element.getPointAtLength((index * length) / 64).matrixTransform(matrix);
+      return { x: point.x, y: point.y };
+    });
+  });
+  const points = samples.map(point => toSource(imageBox, point));
+  // Check the full drawn perimeter. Even a slightly misplaced mark can look
+  // plausible on this screen, so assert in source pixels rather than CSS pixels.
+  for (const corner of INK.slice(0, -1)) {
+    const distance = Math.min(...points.map(point => Math.hypot(point.x - corner.x, point.y - corner.y)));
+    expect(distance, `ink reaches source corner ${corner.x}, ${corner.y}`).toBeLessThan(9);
+  }
+  expect(Math.min(...points.map(point => point.x))).toBeGreaterThan(INK[0].x - 5);
+  expect(Math.max(...points.map(point => point.x))).toBeLessThan(INK[1].x + 5);
+  expect(Math.min(...points.map(point => point.y))).toBeGreaterThan(INK[0].y - 5);
+  expect(Math.max(...points.map(point => point.y))).toBeLessThan(INK[2].y + 5);
+}
+
+test("zoomed release-image ink and pin stay on Edit in a fresh iPhone WebKit context", async ({
+  browser, baseURL, request,
+}, info) => {
+  test.skip(info.project.name !== "iphone-webkit", "WebKit tablet-to-phone regression");
+  const key = `image-review-geometry-${Date.now()}`;
+  const url = `/?key=${key}&persist=1`;
+  const { content, imageId } = await seedNote(request, key);
+  const tablet = await browser.newContext({ ...devices["iPad Mini"], baseURL, ignoreHTTPSErrors: true });
+  let threadId: string;
+
+  try {
+    const page = await tablet.newPage();
+    const { dialog, image } = await openImage(page, url);
+    const stage = dialog.getByRole("region", { name: "Image review canvas" });
+    const fit = await bounds(image);
+    const zoom = dialog.getByRole("button", { name: "Zoom in", exact: true });
+    await zoom.tap();
+    await zoom.tap();
+    await expect.poll(async () => (await bounds(image)).width).toBeGreaterThan(fit.width * 1.4);
+    const zoomed = await panTowardEdit(page, stage, image);
+
+    await dialog.getByRole("button", { name: "Draw", exact: true }).tap();
+    await drag(page, INK.map(point => toScreen(zoomed, point)));
+    const strokes = stage.locator(".image-review-ink > *");
+    await expect(strokes).toHaveCount(1);
+    await expectStrokeOnEdit(strokes.locator("path").last(), image);
+    const drawn = await bounds(image);
+    expect(drawn.x).toBeCloseTo(zoomed.x, 0);
+    expect(drawn.y).toBeCloseTo(zoomed.y, 0);
+    await expect.poll(async () => (await reviewSnapshot(request, key)).image_review.length).toBe(1);
+
+    await dialog.getByRole("button", { name: "Pin", exact: true }).tap();
+    const target = toScreen(await bounds(image), PIN);
+    const sheet = page.getByRole("dialog", { name: "Comment thread" });
+    const composer = sheet.getByRole("textbox", { name: "Comment as You" });
+    await drag(page, [target, { x: target.x - 24, y: target.y }]);
+    await expect(composer).toHaveCount(0);
+    await page.touchscreen.tap(target.x, target.y);
+    await expect(composer).toBeFocused();
+    await page.keyboard.type(PIN_TEXT);
+    await sheet.getByRole("button", { name: "Send comment", exact: true }).tap();
+    await expect(sheet.getByText(PIN_TEXT, { exact: true })).toBeVisible();
+    await expect.poll(async () => (await reviewSnapshot(request, key)).comments.length).toBe(2);
+    const saved = await reviewSnapshot(request, key);
+    expect(saved.content).toBe(content);
+    expect(saved.image_review).toHaveLength(1);
+    expect(saved.image_review[0].image_id).toBe(imageId);
+    const storedInk = saved.image_review[0].points.map(fromNormalized);
+    for (const corner of INK.slice(0, -1)) {
+      expect(Math.min(...storedInk.map(point => Math.hypot(point.x - corner.x, point.y - corner.y)))).toBeLessThan(9);
+    }
+    const thread = saved.comments.find(comment => comment.image_pin);
+    expect(thread?.messages).toEqual([expect.objectContaining({ author: "You", text: PIN_TEXT })]);
+    expect(thread?.image_pin?.image_id).toBe(imageId);
+    const storedPin = fromNormalized(thread!.image_pin!.point);
+    expect(Math.hypot(storedPin.x - PIN.x, storedPin.y - PIN.y)).toBeLessThan(5);
+    threadId = thread!.id;
+    await sheet.getByRole("button", { name: "Close", exact: true }).tap();
+    await dialog.getByRole("button", { name: "Pan", exact: true }).tap();
+    await page.screenshot({ path: info.outputPath("tablet-webkit-emulation.png") });
+    await dialog.getByRole("button", { name: "Close image", exact: true }).tap();
+    await expect(dialog).toHaveCount(0);
+  } finally {
+    await tablet.close();
+  }
+
+  const phone = await browser.newContext({ ...devices["iPhone 13"], baseURL, ignoreHTTPSErrors: true });
+  try {
+    const page = await phone.newPage();
+    const { dialog, image } = await openImage(page, url);
+    const stage = dialog.getByRole("region", { name: "Image review canvas" });
+    const fit = await bounds(image);
+    const zoom = dialog.getByRole("button", { name: "Zoom in", exact: true });
+    await zoom.tap();
+    await zoom.tap();
+    await zoom.tap();
+    await expect.poll(async () => (await bounds(image)).width).toBeGreaterThan(fit.width * 1.4);
+    const beforePan = await bounds(image);
+    const panned = await panTowardEdit(page, stage, image);
+    expect(Math.abs(panned.x - beforePan.x)).toBeGreaterThan(30);
+    expect(panned.width).toBeCloseTo(beforePan.width, 0);
+
+    const strokes = stage.locator(".image-review-ink > *");
+    await expect(strokes).toHaveCount(1);
+    await expectStrokeOnEdit(strokes.locator("path").last(), image);
+    const pin = stage.getByRole("button", { name: /^Open pin / });
+    await expect(pin).toHaveCount(1);
+    const pinBox = await bounds(pin);
+    const pinSource = toSource(panned, { x: pinBox.x + pinBox.width / 2, y: pinBox.y + pinBox.height / 2 });
+    expect(Math.hypot(pinSource.x - PIN.x, pinSource.y - PIN.y), "reopened pin stays on the source Edit button").toBeLessThan(6);
+    await page.screenshot({ path: info.outputPath("iphone-webkit-emulation.png") });
+
+    await pin.tap();
+    const sheet = page.getByRole("dialog", { name: "Comment thread" });
+    await expect(sheet.getByText(PIN_TEXT, { exact: true })).toBeVisible();
+    const reopened = await reviewSnapshot(request, key);
+    expect(reopened.comments.find(comment => comment.image_pin)?.id).toBe(threadId);
+    expect(reopened.image_review).toHaveLength(1);
+    expect(reopened.comments).toHaveLength(2);
+    await sheet.getByRole("button", { name: "Close", exact: true }).tap();
+    await dialog.getByRole("button", { name: "Close image", exact: true }).tap();
+    await expect(page.getByRole("button", { name: "Comments (2 open)", exact: true })).toBeVisible();
+    await page.locator("mark").filter({ hasText: /^Release checklist$/ }).tap();
+    await expect(sheet.getByText(TEXT_COMMENT, { exact: true })).toBeVisible();
+  } finally {
+    await phone.close();
+  }
+});

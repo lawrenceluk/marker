@@ -9,7 +9,7 @@ export function remapComments(
   threads: Thread[],
   mode: "overwrite" | "append" | "prepend" = "overwrite",
 ): Thread[] {
-  if (before === after || !threads.length) return threads;
+  if (before === after || !threads.some(thread => !thread.image_pin)) return threads;
   // Operation-aware diffs remove ambiguity when identical text is prepended/appended.
   const equal = { value: before, added: false, removed: false };
   const changes =
@@ -28,7 +28,7 @@ export function remapComments(
             equal,
           ]
         : diffChars(before, after, { timeout: 50, maxEditLength: 2048 });
-  return threads.map((thread) => ({
+  return threads.map((thread) => thread.image_pin ? thread : ({
     ...thread,
     anchor: mapAnchor(before, after, thread.anchor, changes),
   }));
