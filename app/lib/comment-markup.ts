@@ -129,8 +129,7 @@ export function sourceSelection(
   return start === null || end === null || end <= start ? null : { start, end };
 }
 
-/** Map a tap on rendered text to a raw source position without splitting a link or entity. */
-export function tapSourceOffset(root: HTMLElement, x: number, y: number, source: string): number | null {
+function sourceCaret(root: HTMLElement, x: number, y: number) {
   const doc = document as Document & { caretRangeFromPoint?: (x: number, y: number) => Range | null };
   const caret = document.caretPositionFromPoint?.(x, y);
   const range = caret ? null : doc.caretRangeFromPoint?.(x, y);
@@ -139,7 +138,14 @@ export function tapSourceOffset(root: HTMLElement, x: number, y: number, source:
   if (!node || offset === undefined) return null;
   const element = node.nodeType === Node.ELEMENT_NODE ? node as Element : node.parentElement;
   const span = element?.closest<HTMLElement>("[data-source-start]");
-  if (!span || !root.contains(span)) return null;
+  return span && root.contains(span) ? { node, offset, span } : null;
+}
+
+/** Map a tap on rendered text to a raw source position without splitting a link or entity. */
+export function tapSourceOffset(root: HTMLElement, x: number, y: number, source: string): number | null {
+  const caret = sourceCaret(root, x, y);
+  if (!caret) return null;
+  const { offset, span } = caret;
   const start = Number(span.dataset.sourceStart), end = Number(span.dataset.sourceEnd);
   if (!Number.isInteger(start) || !Number.isInteger(end) || end <= start) return null;
   const rendered = Math.min(offset, span.textContent?.length ?? offset);
@@ -150,8 +156,7 @@ export function tapSourceOffset(root: HTMLElement, x: number, y: number, source:
   return start;
 }
 
-/** Render a raw anchor as the live native selection used by the comment composer. */
-export function selectSourceRange(root: HTMLElement, start: number, end: number): Range | null {
+function sourceRange(root: HTMLElement, start: number, end: number): Range | null {
   const spans = [...root.querySelectorAll<HTMLElement>("[data-source-start]")];
   const first = spans.find(span => Number(span.dataset.sourceEnd) > start && Number(span.dataset.sourceStart) < end);
   const last = spans.findLast(span => Number(span.dataset.sourceEnd) > start && Number(span.dataset.sourceStart) < end);
@@ -164,6 +169,93 @@ export function selectSourceRange(root: HTMLElement, start: number, end: number)
     : last.firstChild.textContent?.length ?? 0;
   range.setStart(first.firstChild, firstOffset);
   range.setEnd(last.firstChild, lastOffset);
+  return range;
+}
+
+// The nearest insertion point can sit after the pressed glyph. Check the geometry
+// on both sides of that boundary before deciding the user pressed whitespace.
+function pressedTextOffset(node: Node, offset: number, x: number, y: number): number | null {
+  if (node.nodeType !== Node.TEXT_NODE) return null;
+  const length = node.textContent?.length ?? 0;
+  const range = document.createRange();
+  for (const at of [offset, offset - 1]) {
+    if (at < 0 || at >= length) continue;
+    range.setStart(node, at);
+    range.setEnd(node, at + 1);
+    if ([...range.getClientRects()].some(rect => x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom))
+      return at;
+  }
+  return null;
+}
+
+export const COMMENT_BLOCK = ".prose :is(p, h1, h2, h3, h4, h5, h6, li, td, th, pre)";
+
+const wordBoundary = "a, br, button, input, textarea, select, img, [role='button'], [role='img'], .note-embed";
+
+/** Anchor to the rendered word across inline Markdown, or to the pressed block's text. */
+export function commentAnchorAtPoint(block: HTMLElement, target: Element, x: number, y: number, source: string) {
+  const parts = [...block.querySelectorAll<HTMLElement>(`[data-source-start], ${wordBoundary}`)];
+  function anchor(start: number, end: number) {
+    if (start < 0 || end <= start || end > source.length || end - start > 8000) return null;
+    const text = sourceRange(block, start, end)?.toString().replace(/\s+/gu, " ").trim();
+    return text ? { start, end, text } : null;
+  }
+
+  const caret = sourceCaret(block, x, y);
+  if (caret && caret.span.contains(target)) {
+    const glyph = pressedTextOffset(caret.node, caret.offset, x, y);
+    if (glyph !== null && typeof Intl.Segmenter === "function") {
+      // Segment what the reader sees. Markdown delimiters can split a rendered word
+      // between source spans, and separate source spans may contain just a space.
+      let rendered = "";
+      let pressed = -1;
+      let previousEnd: number | undefined;
+      const segments = [];
+      for (const span of parts) {
+        if (span.closest(COMMENT_BLOCK) !== block) continue;
+        if (span.dataset.sourceStart === undefined) {
+          rendered += "\n";
+          continue;
+        }
+        if (span.closest(wordBoundary)) continue;
+        const rawStart = Number(span.dataset.sourceStart);
+        if (previousEnd !== undefined && source.slice(previousEnd, rawStart).includes("\n")) rendered += "\n";
+        previousEnd = Number(span.dataset.sourceEnd);
+        const start = rendered.length;
+        if (span === caret.span) pressed = start + glyph;
+        rendered += span.textContent ?? "";
+        segments.push({ span, start, end: rendered.length });
+      }
+      const word = new Intl.Segmenter(undefined, { granularity: "word" }).segment(rendered).containing(pressed);
+      if (word?.segment.trim()) {
+        const part = word.isWordLike
+          ? word
+          : new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(rendered).containing(pressed)!;
+        const end = part.index + part.segment.length;
+        const first = segments.find(segment => segment.end > part.index)!;
+        const last = segments.find(segment => segment.end >= end)!;
+        const startExact = first.span.dataset.sourceExact === "true";
+        const endExact = last.span.dataset.sourceExact === "true";
+        // The endpoints of decoded spans are known, even when their internal offsets are not.
+        if ((startExact || part.index === first.start) && (endExact || end === last.end)) {
+          return anchor(
+            Number(first.span.dataset.sourceStart) + (startExact ? part.index - first.start : 0),
+            endExact ? Number(last.span.dataset.sourceStart) + end - last.start : Number(last.span.dataset.sourceEnd),
+          );
+        }
+      }
+    }
+  }
+
+  const textSpans = parts.filter(span => span.dataset.sourceStart !== undefined && span.textContent?.trim());
+  const first = textSpans[0], last = textSpans.at(-1);
+  return first && last ? anchor(Number(first.dataset.sourceStart), Number(last.dataset.sourceEnd)) : null;
+}
+
+/** Render a raw anchor as the live native selection used by the comment composer. */
+export function selectSourceRange(root: HTMLElement, start: number, end: number): Range | null {
+  const range = sourceRange(root, start, end);
+  if (!range) return null;
   const selection = window.getSelection();
   selection?.removeAllRanges();
   selection?.addRange(range);

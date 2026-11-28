@@ -519,6 +519,8 @@ body:has(.selection-group, .selection-bar) .scroll-actions { visibility: hidden;
 .update-nudge:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 
 .tap-select { position: relative; touch-action: manipulation; }
+/* Suppress native selection only during an eligible press. Scrolling remains a browser gesture. */
+.tap-select .comment-hold { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 
 /* Ink ("pseudo canvas"). The layer never takes hit testing; draw mode listens on .tap-select.
  * Pencil draws and fingers keep scroll, pinch, double tap and long press, unless "Finger draws". */
