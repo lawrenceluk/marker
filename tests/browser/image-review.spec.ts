@@ -1,6 +1,7 @@
 import { devices, expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 
 const ALT = "Synthetic release review screen";
+const NEIGHBOR_ALT = "Unmarked neighboring release screen";
 const PIN_TEXT = "Clarify what Edit changes on this release.";
 const TEXT_COMMENT = "Keep the release checklist before the image.";
 const IMAGE_WIDTH = 960;
@@ -58,13 +59,18 @@ async function seedNote(request: APIRequestContext, key: string) {
   await expect(create).toBeOK();
   const fixture = await request.get("/samples/release-review.png");
   await expect(fixture).toBeOK();
-  const upload = await request.post("/api/assets", {
-    data: { key, content_type: "image/png", data_base64: (await fixture.body()).toString("base64") },
-  });
-  await expect(upload).toBeOK();
-  const { asset_id: assetId } = await upload.json();
-  const imageId = `marker-asset:${assetId}`;
-  const content = `${introduction}\n\n![${ALT}](${imageId})`;
+  const data = { key, content_type: "image/png", data_base64: (await fixture.body()).toString("base64") };
+  const uploadImage = async () => {
+    const upload = await request.post("/api/assets", { data });
+    await expect(upload).toBeOK();
+    const { asset_id: assetId } = await upload.json();
+    return `marker-asset:${assetId}`;
+  };
+  // Same pixels and dimensions, distinct source IDs. Only the first image is marked.
+  const imageId = await uploadImage();
+  const neighborId = await uploadImage();
+  expect(neighborId).not.toBe(imageId);
+  const content = `${introduction}\n\n![${ALT}](${imageId})\n\n![${NEIGHBOR_ALT}](${neighborId})`;
   const write = await request.post("/api/content", { data: { key, content } });
   await expect(write).toBeOK();
   const { rev } = await write.json();
@@ -85,17 +91,33 @@ async function reviewSnapshot(request: APIRequestContext, key: string): Promise<
   return response.json();
 }
 
-async function openImage(page: Page, url: string) {
-  await page.goto(url);
-  const opener = page.getByRole("button", { name: `Open image: ${ALT}`, exact: true });
-  await expect.poll(() => opener.locator("img").evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(IMAGE_WIDTH);
-  await opener.tap();
+function imageOpener(page: Page, alt = ALT) {
+  return page.getByRole("button", { name: `Open image: ${alt}`, exact: true });
+}
+
+async function loadedInlineImage(page: Page, alt = ALT) {
+  const image = imageOpener(page, alt).locator("img");
+  await expect.poll(() => image.evaluate((img: HTMLImageElement) => {
+    img.scrollIntoView({ block: "center" });
+    return [img.naturalWidth, img.naturalHeight];
+  })).toEqual([IMAGE_WIDTH, IMAGE_HEIGHT]);
+  return image;
+}
+
+async function openedReview(page: Page) {
   const dialog = page.getByRole("dialog", { name: ALT, exact: true });
   await expect(dialog).toBeVisible();
   const image = dialog.locator("img").and(dialog.getByAltText(ALT, { exact: true }));
   await expect(image).toBeVisible();
   await expect.poll(() => image.evaluate((img: HTMLImageElement) => [img.naturalWidth, img.naturalHeight])).toEqual([IMAGE_WIDTH, IMAGE_HEIGHT]);
   return { dialog, image };
+}
+
+async function openImage(page: Page, url: string) {
+  await page.goto(url);
+  await loadedInlineImage(page);
+  await imageOpener(page).tap();
+  return openedReview(page);
 }
 
 async function drag(page: Page, points: Point[]) {
@@ -137,8 +159,9 @@ async function panTowardEdit(page: Page, stage: Locator, image: Locator) {
 
 async function expectStrokeOnEdit(stroke: Locator, image: Locator) {
   await expect(stroke).toBeVisible();
+  await expect(stroke).not.toHaveCSS("stroke", "none");
   const imageBox = await bounds(image);
-  expect(imageBox.width / imageBox.height, "zoom preserves the fixture's aspect ratio").toBeCloseTo(IMAGE_WIDTH / IMAGE_HEIGHT, 2);
+  expect(imageBox.width / imageBox.height, "rendering preserves the fixture's aspect ratio").toBeCloseTo(IMAGE_WIDTH / IMAGE_HEIGHT, 2);
   const samples = await stroke.evaluate((element: SVGGeometryElement) => {
     const matrix = element.getScreenCTM()!;
     const length = element.getTotalLength();
@@ -160,7 +183,28 @@ async function expectStrokeOnEdit(stroke: Locator, image: Locator) {
   expect(Math.max(...points.map(point => point.y))).toBeLessThan(INK[2].y + 5);
 }
 
-test("zoomed release-image ink and pin stay on Edit in a fresh iPhone WebKit context", async ({
+async function expectPinOnEdit(pin: Locator, imageBox: ImageBounds, view: string) {
+  await expect(pin).toBeVisible();
+  const pinBox = await bounds(pin);
+  const source = toSource(imageBox, { x: pinBox.x + pinBox.width / 2, y: pinBox.y + pinBox.height / 2 });
+  expect(Math.hypot(source.x - PIN.x, source.y - PIN.y), `${view} pin stays on the source Edit button`).toBeLessThan(6);
+}
+
+async function expectInlineReview(page: Page) {
+  const image = await loadedInlineImage(page);
+  const marked = imageOpener(page);
+  const ink = marked.locator(".image-review-ink > *");
+  const pin = marked.locator(".image-review-pin");
+  await expect.poll(async () => ({ ink: await ink.count(), pins: await pin.count() }),
+    { message: "the note shows a saved stroke and pin as soon as the lightbox closes" },
+  ).toEqual({ ink: 1, pins: 1 });
+  await expectStrokeOnEdit(ink.locator("path").last(), image);
+  const imageBox = await bounds(image);
+  await expectPinOnEdit(pin, imageBox, "inline");
+  return imageBox;
+}
+
+test("saved image review stays on Edit inline and in a fresh iPhone WebKit lightbox", async ({
   browser, baseURL, request,
 }, info) => {
   test.skip(info.project.name !== "iphone-webkit", "WebKit tablet-to-phone regression");
@@ -169,6 +213,7 @@ test("zoomed release-image ink and pin stay on Edit in a fresh iPhone WebKit con
   const { content, imageId } = await seedNote(request, key);
   const tablet = await browser.newContext({ ...devices["iPad Mini"], baseURL, ignoreHTTPSErrors: true });
   let threadId: string;
+  let tabletInlineWidth: number;
 
   try {
     const page = await tablet.newPage();
@@ -222,6 +267,8 @@ test("zoomed release-image ink and pin stay on Edit in a fresh iPhone WebKit con
     await page.screenshot({ path: info.outputPath("tablet-webkit-emulation.png") });
     await dialog.getByRole("button", { name: "Close image", exact: true }).tap();
     await expect(dialog).toHaveCount(0);
+    tabletInlineWidth = (await expectInlineReview(page)).width;
+    await page.screenshot({ path: info.outputPath("tablet-inline-webkit-emulation.png") });
   } finally {
     await tablet.close();
   }
@@ -229,7 +276,17 @@ test("zoomed release-image ink and pin stay on Edit in a fresh iPhone WebKit con
   const phone = await browser.newContext({ ...devices["iPhone 13"], baseURL, ignoreHTTPSErrors: true });
   try {
     const page = await phone.newPage();
-    const { dialog, image } = await openImage(page, url);
+    await page.goto(url);
+    expect((await expectInlineReview(page)).width).toBeLessThan(tabletInlineWidth * 0.8);
+    await page.reload();
+    await loadedInlineImage(page, NEIGHBOR_ALT);
+    const neighbor = imageOpener(page, NEIGHBOR_ALT);
+    await expect(neighbor.locator(".image-review-ink > *, .image-review-pin")).toHaveCount(0);
+    const inlineBox = await expectInlineReview(page);
+    await page.screenshot({ path: info.outputPath("iphone-inline-webkit-emulation.png") });
+    const markedPoint = toScreen(inlineBox, PIN);
+    await page.touchscreen.tap(markedPoint.x, markedPoint.y);
+    const { dialog, image } = await openedReview(page);
     const stage = dialog.getByRole("region", { name: "Image review canvas" });
     const fit = await bounds(image);
     const zoom = dialog.getByRole("button", { name: "Zoom in", exact: true });
@@ -247,9 +304,7 @@ test("zoomed release-image ink and pin stay on Edit in a fresh iPhone WebKit con
     await expectStrokeOnEdit(strokes.locator("path").last(), image);
     const pin = stage.getByRole("button", { name: /^Open pin / });
     await expect(pin).toHaveCount(1);
-    const pinBox = await bounds(pin);
-    const pinSource = toSource(panned, { x: pinBox.x + pinBox.width / 2, y: pinBox.y + pinBox.height / 2 });
-    expect(Math.hypot(pinSource.x - PIN.x, pinSource.y - PIN.y), "reopened pin stays on the source Edit button").toBeLessThan(6);
+    await expectPinOnEdit(pin, panned, "lightbox");
     await page.screenshot({ path: info.outputPath("iphone-webkit-emulation.png") });
 
     await pin.tap();
@@ -266,5 +321,19 @@ test("zoomed release-image ink and pin stay on Edit in a fresh iPhone WebKit con
     await expect(sheet.getByText(TEXT_COMMENT, { exact: true })).toBeVisible();
   } finally {
     await phone.close();
+  }
+
+  const viewport = { width: 1024, height: 320 };
+  const shortWide = await browser.newContext({
+    ...devices["iPad Mini"], viewport, screen: viewport, baseURL, ignoreHTTPSErrors: true,
+  });
+  try {
+    const page = await shortWide.newPage();
+    await page.goto(url);
+    const inlineBox = await expectInlineReview(page);
+    expect(inlineBox.height, "short, wide view reaches the inline 80vh image height cap").toBeCloseTo(viewport.height * 0.8, 0);
+    await page.screenshot({ path: info.outputPath("short-wide-inline-webkit-emulation.png") });
+  } finally {
+    await shortWide.close();
   }
 });

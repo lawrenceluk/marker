@@ -392,6 +392,8 @@ body {
 }
 
 .note-image { display: inline-block; max-width: 100%; padding: 0; border: 0; background: none; cursor: zoom-in; vertical-align: middle; -webkit-touch-callout: default; }
+.note-image-frame { position: relative; display: block; width: fit-content; max-width: 100%; overflow: hidden; border-radius: 0.5rem; }
+.note-image-frame .image-review-pin { pointer-events: none; }
 .note-image img { display: block; max-width: 100%; max-height: 80vh; height: auto; border-radius: 0.5rem; }
 .note-image:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; border-radius: 0.5rem; }
 .note-image-placeholder { display: inline-flex; align-items: center; gap: 0.5rem; max-width: 100%; padding: 0.6rem 0.85rem; border: 1px dashed var(--hairline); border-radius: 0.6rem; font-size: var(--text-xs); color: color-mix(in srgb, var(--foreground) 55%, transparent); overflow-wrap: anywhere; }
@@ -669,7 +671,7 @@ a.byline-folder:hover { text-decoration-thickness: 2px; }
 .image-review-surface[data-mode="pan"]:active { cursor: grabbing; }
 .image-review-surface:is([data-mode="draw"], [data-mode="pin"]) { cursor: crosshair; }
 .image-review-plane { position: absolute; }
-.image-review-plane :is(img, .image-review-ink) {
+.image-review-plane img, .image-review-ink {
   position: absolute;
   inset: 0;
   display: block;

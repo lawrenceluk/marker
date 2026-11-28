@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import { EMBED_SCHEME } from "../lib/embedPolicy";
 import { useNoteSession } from "./NoteSession";
 import { ASSET_SCHEME, externalImageSrc, imageAssetId, reviewImageId } from "../lib/image-review";
-import { ImageReviewCanvas, ImageReviewContext } from "./ImageReviewCanvas";
+import { ImageReviewCanvas, ImageReviewContext, ImageReviewMarks } from "./ImageReviewCanvas";
 
 export { ASSET_SCHEME };
 const REFRESH_COOLDOWN_MS = 10_000;
@@ -115,7 +115,8 @@ export function NoteImage({ src, alt = "", title }: { src?: string; alt?: string
   const [failed, setFailed] = useState<string | null>(null);
   const assetId = imageAssetId(src);
   const resolved = assetId ? assets?.urls[assetId] ?? null : src ? externalImageSrc(src) : null;
-  const imageId = open && src ? reviewImageId(src) : null;
+  const imageId = review && src ? reviewImageId(src) : null;
+  const [loaded, setLoaded] = useState<{ src: string; width: number; height: number } | null>(null);
   const refresh = assets?.refresh;
   const broken = !resolved || failed === resolved;
   // An expired presigned URL fails like a missing object, so a failure asks for fresh URLs once per check window.
@@ -129,8 +130,16 @@ export function NoteImage({ src, alt = "", title }: { src?: string; alt?: string
 
   return <>
     <button type="button" className="note-image" aria-label={alt ? `Open image: ${alt}` : "Open image"} onClick={event => { event.preventDefault(); setOpen(true); }}>
-      {/* eslint-disable-next-line @next/next/no-img-element -- presigned or external URLs, not optimizable */}
-      <img src={resolved} alt={alt} title={title} loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setFailed(resolved)} />
+      <span className="note-image-frame">
+        {/* eslint-disable-next-line @next/next/no-img-element -- presigned or external URLs, not optimizable */}
+        <img src={resolved} alt={alt} title={title} loading="lazy" decoding="async" referrerPolicy="no-referrer"
+          onLoad={event => {
+            const { naturalWidth: width, naturalHeight: height } = event.currentTarget;
+            if (width && height) setLoaded({ src: resolved, width, height });
+          }}
+          onError={() => setFailed(resolved)} />
+        {review && imageId && loaded?.src === resolved && <ImageReviewMarks image={loaded} imageId={imageId} review={review} />}
+      </span>
     </button>
     {open && (review && imageId
       ? <ImageReviewCanvas key={imageId} src={resolved} alt={alt} imageId={imageId} review={review} onClose={() => setOpen(false)} />

@@ -63,6 +63,40 @@ function Ink({ points, image }: { points: ImagePoint[]; image: Size }) {
   </g>;
 }
 
+/** Both views project saved marks onto the same image. Only the canvas owns input. */
+export function ImageReviewMarks({ image, imageId, review, mode, pending, live }: {
+  image: Size;
+  imageId: string;
+  review: ReviewContext;
+  mode?: Mode;
+  pending?: ImageStroke;
+  live?: ImagePoint[] | null;
+}) {
+  const pins = review.threads.filter(thread => thread.image_pin?.image_id === imageId);
+  const savedInk = review.ink.filter(stroke => stroke.image_id === imageId);
+  return <>
+    {(savedInk.length > 0 || pending || live) && <svg className="image-review-ink" viewBox={`0 0 ${image.width} ${image.height}`} aria-hidden="true">
+      {savedInk.map(stroke => <Ink key={stroke.id} points={stroke.points} image={image} />)}
+      {pending && !savedInk.some(stroke => stroke.id === pending.id) && <Ink points={pending.points} image={image} />}
+      {live && <Ink points={live} image={image} />}
+    </svg>}
+    {pins.map((thread, index) => {
+      const point = thread.image_pin!.point;
+      const appearance = {
+        className: "image-review-pin",
+        "data-resolved": thread.resolved || undefined,
+        style: { left: `${point.x * 100}%`, top: `${point.y * 100}%` },
+      };
+      const label = <span>{index + 1}</span>;
+      return mode
+        ? <button type="button" key={thread.id} {...appearance} disabled={mode !== "pan"}
+            aria-label={`Open pin ${index + 1} comment${thread.resolved ? " (resolved)" : ""}`}
+            onClick={event => review.openThread(thread.id, event.currentTarget.getBoundingClientRect())}>{label}</button>
+        : <span key={thread.id} {...appearance} aria-hidden="true">{label}</span>;
+    })}
+  </>;
+}
+
 export function ImageReviewCanvas({ src, alt, imageId, review, onClose }: {
   src: string;
   alt: string;
@@ -87,8 +121,6 @@ export function ImageReviewCanvas({ src, alt, imageId, review, onClose }: {
   const [saving, setSaving] = useState(false);
   const plane = image && viewport && imagePlane(image, viewport, camera);
   const canMark = Boolean(plane && !failed && review.stamp && !review.busy && !pending);
-  const pins = review.threads.filter(thread => thread.image_pin?.image_id === imageId);
-  const savedInk = review.ink.filter(stroke => stroke.image_id === imageId);
 
   function stopGesture() {
     gesture.current = null;
@@ -301,18 +333,7 @@ export function ImageReviewCanvas({ src, alt, imageId, review, onClose }: {
           }}
           onError={() => { setFailed(true); setImage(null); }} />
         {image && <>
-          <svg className="image-review-ink" viewBox={`0 0 ${image.width} ${image.height}`} aria-hidden="true">
-            {savedInk.map(stroke => <Ink key={stroke.id} points={stroke.points} image={image} />)}
-            {pending && !savedInk.some(stroke => stroke.id === pending.stroke.id) && <Ink points={pending.stroke.points} image={image} />}
-            {live && <Ink points={live} image={image} />}
-          </svg>
-          {pins.map((thread, index) => {
-            const point = thread.image_pin!.point;
-            return <button type="button" key={thread.id} className="image-review-pin" disabled={mode !== "pan"}
-              data-resolved={thread.resolved || undefined} style={{ left: `${point.x * 100}%`, top: `${point.y * 100}%` }}
-              aria-label={`Open pin ${index + 1} comment${thread.resolved ? " (resolved)" : ""}`}
-              onClick={event => review.openThread(thread.id, event.currentTarget.getBoundingClientRect())}><span>{index + 1}</span></button>;
-          })}
+          <ImageReviewMarks image={image} imageId={imageId} review={review} mode={mode} pending={pending?.stroke} live={live} />
           {review.pendingPin?.image_id === imageId && <span className="image-review-pin image-review-pin-draft" aria-hidden="true"
             style={{ left: `${review.pendingPin.point.x * 100}%`, top: `${review.pendingPin.point.y * 100}%` }}><span><MapPin size={12} /></span></span>}
         </>}
