@@ -54,6 +54,18 @@ type Selection = {
 };
 /** Regions that own their taps; React events from the portaled lightbox still bubble here. */
 const TAP_IGNORE = ".note-image, .note-image-placeholder, .note-lightbox, .note-embed, .note-embed-dialog";
+
+function positionCommentSheet(sheet: HTMLDialogElement) {
+  const view = window.visualViewport;
+  const height = view?.height ?? window.innerHeight;
+  // The keyboard can shorten innerHeight while the fixed dialog's containing block stays tall.
+  // Position from the visible rectangle itself, including any pan to the focused field.
+  sheet.style.setProperty("--comment-view-bottom", `${(view?.offsetTop ?? 0) + height}px`);
+  sheet.style.setProperty("--comment-view-left", `${view?.offsetLeft ?? 0}px`);
+  sheet.style.setProperty("--comment-view-width", `${view?.width ?? window.innerWidth}px`);
+  sheet.style.setProperty("--comment-viewport", `${height}px`);
+}
+
 export function CommentedViewer({
   content,
   markdown,
@@ -376,14 +388,7 @@ export function CommentedViewer({
       const view = window.visualViewport;
       const bottom = view ? view.offsetTop + view.height : window.innerHeight;
       setVisualBottom(bottom);
-      dialog.current?.style.setProperty(
-        "--comment-bottom",
-        `${view ? Math.max(0, window.innerHeight - view.height - view.offsetTop) : 0}px`,
-      );
-      dialog.current?.style.setProperty(
-        "--comment-viewport",
-        `${view?.height ?? window.innerHeight}px`,
-      );
+      if (dialog.current?.open) positionCommentSheet(dialog.current);
       if (!emojiOpenRef.current && performance.now() >= revealUntil) hide();
     }
     function scroll() {
@@ -405,6 +410,7 @@ export function CommentedViewer({
     document.addEventListener("keyup", keyboard, true);
     window.addEventListener("blur", cancel);
     window.addEventListener("scroll", scroll, true);
+    window.addEventListener("resize", viewport);
     window.visualViewport?.addEventListener("resize", viewport);
     window.visualViewport?.addEventListener("scroll", viewport);
     return () => {
@@ -423,6 +429,7 @@ export function CommentedViewer({
       document.removeEventListener("keyup", keyboard, true);
       window.removeEventListener("blur", cancel);
       window.removeEventListener("scroll", scroll, true);
+      window.removeEventListener("resize", viewport);
       window.visualViewport?.removeEventListener("resize", viewport);
       window.visualViewport?.removeEventListener("scroll", viewport);
     };
@@ -531,6 +538,7 @@ export function CommentedViewer({
       setShowEmojiPicker(false);
     });
     const sheet = dialog.current!;
+    positionCommentSheet(sheet);
     if (!sheet.open) sheet.showModal();
     sheet.style.setProperty("--comment-x", `${rect.left}px`);
     sheet.style.setProperty(

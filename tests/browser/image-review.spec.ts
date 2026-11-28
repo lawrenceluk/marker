@@ -439,3 +439,150 @@ test("original preview wireframe uses the local bundle and keeps URL-keyed marks
   expect(reopened.image_review).toEqual(seeded.image_review);
   expect(reopened.comments).toEqual(seeded.comments);
 });
+
+type KeyboardViewport = {
+  offsetLeft: number;
+  offsetTop: number;
+  width: number;
+  height: number;
+  innerHeight: number;
+};
+
+// Headless WebKit has a real layout viewport but no iOS software keyboard.
+// Replace just the reported metrics on its native VisualViewport EventTarget.
+async function installKeyboardModel(page: Page) {
+  await page.addInitScript(() => {
+    const view = window.visualViewport!;
+    const properties = ["offsetLeft", "offsetTop", "width", "height"] as const;
+    const innerHeight = Object.getOwnPropertyDescriptor(window, "innerHeight");
+    window.addEventListener("qa-keyboard-viewport", event => {
+      const { metrics, change } = (event as CustomEvent<{
+        metrics: KeyboardViewport | null;
+        change: "resize" | "scroll";
+      }>).detail;
+      if (metrics) {
+        for (const property of properties) {
+          Object.defineProperty(view, property, { configurable: true, value: metrics[property] });
+        }
+        Object.defineProperty(window, "innerHeight", { configurable: true, value: metrics.innerHeight });
+      } else {
+        for (const property of properties) Reflect.deleteProperty(view, property);
+        if (innerHeight) Object.defineProperty(window, "innerHeight", innerHeight);
+        else Reflect.deleteProperty(window, "innerHeight");
+      }
+      view.dispatchEvent(new Event(change));
+    });
+  });
+}
+
+async function modelKeyboard(page: Page, metrics: KeyboardViewport | null, change: "resize" | "scroll" = "resize") {
+  await page.evaluate(detail => window.dispatchEvent(new CustomEvent("qa-keyboard-viewport", { detail })), { metrics, change });
+}
+
+async function pinComposerGeometry(sheet: Locator) {
+  return sheet.evaluate(element => {
+    const view = window.visualViewport!;
+    const viewport = {
+      x: view.offsetLeft, y: view.offsetTop,
+      right: view.offsetLeft + view.width, bottom: view.offsetTop + view.height,
+    };
+    function measure(selector: string) {
+      const target = element.querySelector(selector)!;
+      const { x, y, width, height, right, bottom } = target.getBoundingClientRect();
+      const center = { x: x + width / 2, y: y + height / 2 };
+      return {
+        x, y, right, bottom, center,
+        inside: width > 0 && height > 0 && x >= viewport.x - 1 && y >= viewport.y - 1 &&
+          right <= viewport.right + 1 && bottom <= viewport.bottom + 1,
+        hit: target.contains(document.elementFromPoint(center.x, center.y)),
+      };
+    }
+    return {
+      viewport,
+      layoutHeight: document.documentElement.clientHeight,
+      reportedInnerHeight: window.innerHeight,
+      sheetBottom: element.getBoundingClientRect().bottom,
+      input: measure("textarea"),
+      send: measure('button[type="submit"]'),
+    };
+  });
+}
+
+test("mobile pin composer stays usable within the keyboard-reduced visual viewport", async ({ page, request }, info) => {
+  test.skip(info.project.name !== "iphone-webkit", "iPhone WebKit with modeled software keyboard metrics");
+  const key = `pin-composer-viewport-${Date.now()}`;
+  const url = `/?key=${key}&persist=1`;
+  const message = "Check the payout account before release.";
+  await seedNote(request, key);
+  await installKeyboardModel(page);
+  const portrait = page.viewportSize()!;
+  const { dialog, image } = await openImage(page, url);
+  await dialog.getByRole("button", { name: "Pin", exact: true }).tap();
+  const target = toScreen(await bounds(image), PIN);
+  await page.touchscreen.tap(target.x, target.y);
+  const sheet = page.getByRole("dialog", { name: "Comment thread" });
+  const input = sheet.getByRole("textbox", { name: "Comment as You" });
+  const send = sheet.getByRole("button", { name: "Send comment", exact: true });
+  await expect(input).toBeFocused();
+  const full = await pinComposerGeometry(sheet);
+
+  async function expectUsable(step: string) {
+    let current!: Awaited<ReturnType<typeof pinComposerGeometry>>;
+    try {
+      await expect.poll(async () => {
+        current = await pinComposerGeometry(sheet);
+        return current;
+      }, { message: step }).toMatchObject({ input: { inside: true, hit: true }, send: { inside: true, hit: true } });
+    } finally {
+      await info.attach(step, { contentType: "application/json", body: JSON.stringify(current, null, 2) });
+    }
+    return current;
+  }
+
+  const keyboard = { offsetLeft: 0, offsetTop: 64, width: portrait.width, height: 320, innerHeight: 384 };
+  await modelKeyboard(page, keyboard);
+  const shrunk = await expectUsable("portrait keyboard with visible innerHeight and a taller layout viewport");
+  expect(shrunk.layoutHeight).toBe(full.layoutHeight);
+  expect(shrunk.layoutHeight - shrunk.reportedInnerHeight).toBeGreaterThan(200);
+  await expect(input).toBeFocused();
+  await page.keyboard.type(message.slice(0, 16));
+  await expect(input).toHaveValue(message.slice(0, 16));
+
+  await modelKeyboard(page, { ...keyboard, offsetTop: 24, innerHeight: 344 }, "scroll");
+  await expectUsable("visual viewport scroll while typing");
+  await expect(input).toBeFocused();
+
+  await page.setViewportSize({ width: portrait.height, height: portrait.width });
+  const landscape = { offsetLeft: 18, offsetTop: 28, width: portrait.height - 36, height: 168, innerHeight: 196 };
+  await modelKeyboard(page, landscape);
+  await expectUsable("phone landscape with the keyboard visible");
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue(message.slice(0, 16));
+
+  await input.blur();
+  await modelKeyboard(page, null);
+  await page.setViewportSize(portrait);
+  await expect(input).not.toBeFocused();
+  const restored = await expectUsable("full portrait viewport after blur");
+  expect(restored.viewport.bottom).toBe(full.viewport.bottom);
+  expect(restored.sheetBottom).toBeCloseTo(full.sheetBottom, 0);
+
+  await input.tap();
+  await modelKeyboard(page, keyboard);
+  await page.keyboard.type(message.slice(16));
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue(message);
+  await expect(send).toBeEnabled();
+  const ready = await expectUsable("send from the keyboard-reduced viewport");
+  await page.touchscreen.tap(ready.send.center.x, ready.send.center.y);
+  await expect(sheet.getByText(message, { exact: true })).toBeVisible();
+  await expect.poll(async () => (await reviewSnapshot(request, key)).comments.find(thread => thread.image_pin)?.messages[0]?.text)
+    .toBe(message);
+
+  await modelKeyboard(page, null);
+  await sheet.getByRole("button", { name: "Close", exact: true }).tap();
+  await dialog.getByRole("button", { name: "Close image", exact: true }).tap();
+  const reopened = await openImage(page, url);
+  await reopened.dialog.getByRole("button", { name: /^Open pin / }).tap();
+  await expect(sheet.getByText(message, { exact: true })).toBeVisible();
+});

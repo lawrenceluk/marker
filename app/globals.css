@@ -491,8 +491,20 @@ body:has(.selection-group, .selection-bar) .scroll-actions { visibility: hidden;
 .comment-compose textarea:focus { border-bottom-color: var(--focus-ring); box-shadow: inset 0 -1px 0 var(--focus-ring); }
 [data-comments] { background: var(--anchor-highlight); color: inherit; text-decoration: underline; text-decoration-color: var(--anchor-rule); text-underline-offset: 3px; cursor: pointer; }
 
-@media (max-width: 640px) {
-  .comment-sheet { left: 0; top: auto; bottom: var(--comment-bottom, 0px); width: 100vw; max-width: 100vw; border-width: 1px 0 0; padding-bottom: max(16px, env(safe-area-inset-bottom)); }
+@media (max-width: 640px), (pointer: coarse) and (orientation: landscape) and (max-height: 600px) {
+  .comment-sheet {
+    left: var(--comment-view-left, 0px);
+    top: var(--comment-view-bottom, 100dvh);
+    bottom: auto;
+    transform: translateY(-100%);
+    width: var(--comment-view-width, 100vw);
+    max-width: 100vw;
+    border-width: 1px 0 0;
+    padding-bottom: max(16px, env(safe-area-inset-bottom));
+  }
+  .comment-sheet[open]:has(.comment-compose) { display: flex; flex-direction: column; }
+  .comment-sheet .comment-messages { min-height: 0; }
+  .comment-sheet .comment-compose { flex-shrink: 0; }
   .comment-sheet::backdrop { background: var(--scrim); }
 }
 @media (hover: none) { .comment-icon > span[aria-hidden="true"], .comment-selection > span[aria-hidden="true"], .emoji-selection > span[aria-hidden="true"] { display: none; } }
