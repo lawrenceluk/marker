@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { redis } from "./redis";
 import type { Thread } from "./comments";
+import type { ImageStroke } from "./image-review";
 import type { ResponseEntry } from "./responses";
 import { remapComments } from "./remap-comments";
 import { storagePrefix } from "./namespace";
@@ -20,6 +21,7 @@ export type WriteMode = (typeof WRITE_MODES)[number];
 export type Note = {
   content: string;
   comments: Thread[];
+  imageReview: ImageStroke[];
   responses: ResponseEntry[];
   rev: number;
   updatedAt: number | null;
@@ -74,6 +76,7 @@ type CreatorDenied = { ok: false; reason: "forbidden" } | { ok: false; reason: "
 export type WriteResult =
   | {
       ok: true;
+      storageId: string;
       rev: number;
       updatedAt: number;
       content: string;
@@ -100,7 +103,7 @@ export type RenameResult =
  * Note hash: `content`, `comments`, `responses`, `rev`, `updated_at`,
  * `created_at`, `last_accessed_at`, `title`, and — only for notes with a
  * creator — `cid`, `tags`, `meta_updated_at`; for notes with images,
- * `asset_ns` and `assets` (see assetIndex.ts).
+ * `asset_ns` and `assets` (see assetIndex.ts); `image_review` stores ink.
  */
 export const noteKey = (key: string) => `${storagePrefix()}note:${key}`;
 /** Pre-metadata schema: a bare string. Read through to it, migrate on write. */
@@ -236,7 +239,7 @@ end
 /**
  * KEYS: note hash, legacy string. ARGV: comments?, access?, now, prefix, new storage id.
  * Returns [content, rev, updated_at, created_at, pttl, comments, responses,
- * last_accessed_at, cid, tags, creator_name, asset_ns, assets, seen_rev, seen_at, storage_id, legacy?] or nil.
+ * last_accessed_at, cid, tags, creator_name, asset_ns, assets, seen_rev, seen_at, storage_id, legacy?, image_review] or nil.
  */
 const READ_SCRIPT = `
 ${ACCESS_SCRIPT_HELPERS}
@@ -247,7 +250,7 @@ if redis.call('EXISTS', h) == 1 then
   local accessed = f[5] or ''
   if ARGV[2] == '1' then accessed = record_access(h, accessed, ARGV[3]) end
   local name = f[6] and redis.call('HGET', ARGV[4] .. 'cidx:' .. f[6] .. ':meta', 'name') or ''
-  return { f[1] or '', f[2] or '0', f[3] or '', f[4] or '', tostring(redis.call('PTTL', h)), ARGV[1] == '1' and (redis.call('HGET', h, 'comments') or '[]') or '[]', ARGV[1] == '1' and (redis.call('HGET', h, 'responses') or '[]') or '[]', accessed, f[6] or '', f[7] or '', name or '', f[8] or '', f[9] or '', f[10] or '', f[11] or '', f[12] or '', '0' }
+  return { f[1] or '', f[2] or '0', f[3] or '', f[4] or '', tostring(redis.call('PTTL', h)), ARGV[1] == '1' and (redis.call('HGET', h, 'comments') or '[]') or '[]', ARGV[1] == '1' and (redis.call('HGET', h, 'responses') or '[]') or '[]', accessed, f[6] or '', f[7] or '', name or '', f[8] or '', f[9] or '', f[10] or '', f[11] or '', f[12] or '', '0', ARGV[1] == '1' and (redis.call('HGET', h, 'image_review') or '[]') or '[]' }
 end
 
 local old = redis.call('GET', legacy)
@@ -255,9 +258,9 @@ if old then
   local pttl = redis.call('PTTL', legacy)
   if ARGV[2] == '1' then
     promote_legacy(h, legacy, old, pttl, ARGV[3], ARGV[5])
-    return { old, '0', '', '', tostring(pttl), '[]', '[]', ARGV[3], '', '', '', '', '', '', '', ARGV[5], '0' }
+    return { old, '0', '', '', tostring(pttl), '[]', '[]', ARGV[3], '', '', '', '', '', '', '', ARGV[5], '0', '[]' }
   end
-  return { old, '0', '', '', tostring(pttl), '[]', '[]', '', '', '', '', '', '', '', '', '', '1' }
+  return { old, '0', '', '', tostring(pttl), '[]', '[]', '', '', '', '', '', '', '', '', '', '1', '[]' }
 end
 
 return nil
@@ -318,6 +321,10 @@ if ARGV[9] == '1' and not present then return {'missing'} end
 if (ARGV[9] == '1') ~= present or rev ~= tonumber(ARGV[1]) or current ~= ARGV[2] or comments ~= ARGV[3] or responses ~= ARGV[4] then
   return {'conflict', tostring(rev), current}
 end
+-- Image writes also compare the note lifetime, even when a key is reused at the same rev.
+if ARGV[22] ~= '' and (redis.call('HGET', h, 'storage_id') or '') ~= ARGV[23] then
+  return {'conflict', tostring(rev), current}
+end
 if #ARGV[5] > tonumber(ARGV[11]) then return {'too_large', tostring(#ARGV[5])} end
 local plan, denied = creator_plan(h, ARGV[14], ARGV[15], parse_proofs(ARGV[16]), ARGV[18])
 if not plan then return {denied} end
@@ -325,6 +332,7 @@ local pttl = redis.call('PTTL', exists and h or legacy)
 local created = redis.call('HGET', h, 'created_at') or ARGV[8]
 redis.call('HSET', h, 'content', ARGV[5], 'comments', ARGV[6], 'responses', ARGV[7], 'rev', rev + 1, 'updated_at', ARGV[8], 'created_at', created, 'title', ARGV[12])
 redis.call('HSETNX', h, 'storage_id', ARGV[21])
+if ARGV[22] ~= '' then redis.call('HSET', h, 'image_review', ARGV[22]) end
 if ARGV[10] == '0' then redis.call('PERSIST', h)
 elseif ARGV[10] ~= '' then redis.call('EXPIRE', h, tonumber(ARGV[10]))
 elseif not exists and pttl >= 0 then redis.call('PEXPIRE', h, pttl) end
@@ -342,7 +350,7 @@ else
   if folder then redis.call('SADD', cidx(folder) .. ':new', ARGV[19]) end
 end
 local has, tags = creator_result(h)
-return {'ok', tostring(rev + 1), tostring(redis.call('PTTL', h)), tostring(#ARGV[5]), has, tags}
+return {'ok', tostring(rev + 1), tostring(redis.call('PTTL', h)), tostring(#ARGV[5]), has, tags, redis.call('HGET', h, 'storage_id')}
 `;
 
 /**
@@ -518,10 +526,11 @@ export async function readNote(
 
   if (!result) return null;
 
-  const [content, rev, updatedAt, createdAt, pttl, comments, responses, lastAccessedAt, cid, tags, creatorName, assetNs, assets, seenRev, seenAt, storageId, legacy] = result;
+  const [content, rev, updatedAt, createdAt, pttl, comments, responses, lastAccessedAt, cid, tags, creatorName, assetNs, assets, seenRev, seenAt, storageId, legacy, imageReview] = result;
   return {
     content,
     comments: JSON.parse(comments),
+    imageReview: JSON.parse(imageReview),
     responses: JSON.parse(responses),
     rev: Number(rev) || 0,
     updatedAt: toNumberOrNull(updatedAt),
@@ -554,6 +563,7 @@ async function commitNote(
   ttl?: number | null,
   creator: CreatorChange = NO_CHANGE,
   actor: Actor = "agent",
+  imageReview?: ImageStroke[],
 ): Promise<WriteResult | { ok: false; reason: "missing" }> {
   const now = Date.now();
   const result = await redis.eval<string[], string[]>(
@@ -577,6 +587,8 @@ async function commitNote(
       key,
       actor,
       randomUUID(),
+      imageReview === undefined ? "" : JSON.stringify(imageReview),
+      before?.storageId ?? "",
     ],
   );
   if (result[0] === "missing") return { ok: false, reason: "missing" };
@@ -593,6 +605,7 @@ async function commitNote(
     return { ok: false, reason: "too_large", size: Number(result[1]) };
   return {
     ok: true,
+    storageId: result[6],
     rev: Number(result[1]),
     updatedAt: now,
     content,
@@ -699,14 +712,16 @@ export async function commitComments(
   content: string,
   comments: Thread[],
   actor: Actor = "agent",
+  imageReview?: ImageStroke[],
 ): Promise<
-  { status: "ok"; comments: Thread[] } | { status: "conflict" | "missing" }
+  { status: "ok"; comments: Thread[]; storageId: string } | { status: "conflict"; rev?: number } | { status: "missing" }
 > {
   const mapped = remapComments(before.content, content, comments);
-  const result = await commitNote(key, before, content, mapped, before.responses, undefined, NO_CHANGE, actor);
+  const result = await commitNote(key, before, content, mapped, before.responses, undefined, NO_CHANGE, actor, imageReview);
   if (!result.ok)
-    return { status: result.reason === "missing" ? "missing" : "conflict" };
-  return { status: "ok", comments: mapped };
+    return result.reason === "missing" ? { status: "missing" } :
+      { status: "conflict", rev: result.reason === "conflict" ? result.rev : undefined };
+  return { status: "ok", comments: mapped, storageId: result.storageId };
 }
 
 /** Responses use the same note hash, expiry, and revision as content/comments. */

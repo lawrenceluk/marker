@@ -14,11 +14,15 @@ export function PreviewProvider({ preview, children }: { preview: boolean; child
   return <PreviewContext.Provider value={preview}>{children}</PreviewContext.Provider>;
 }
 
+export function usePreview() {
+  return useContext(PreviewContext);
+}
+
 export const PREVIEW_NOTE = "Notes here are separate from production";
 
 /** Figma Tag Kind=Preview: the one place red means something other than an error. */
 export function PreviewTag({ className = "" }: { className?: string }) {
-  if (!useContext(PreviewContext)) return null;
+  if (!usePreview()) return null;
   return (
     <span tabIndex={0} className={`preview-tag group relative ${className}`}>
       preview<span className="sr-only">: {PREVIEW_NOTE.toLowerCase()}</span>

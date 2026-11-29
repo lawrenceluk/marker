@@ -24,6 +24,8 @@ import { reactionBlocksFromMarkdown, type ResponseEntry } from "../lib/reactionB
 import { DEFAULT_EMOJI } from "../lib/emoji-suggestions";
 import { apiErrorMessage, isNoteSwitchedResponse, readJsonSafe } from "../lib/noteClient";
 import { useNoteSession } from "./NoteSession";
+import { ImageReviewContext, type ReviewPinDraft, type ReviewSaveResult, type ReviewStamp } from "./ImageReviewCanvas";
+import type { ImageStroke } from "../lib/image-review";
 
 const NoteEmojiPicker = dynamic(() => import("./NoteEmojiPicker"), {
   ssr: false,
@@ -34,6 +36,8 @@ type Snapshot = {
   rev: number;
   content: string;
   comments: LocatedThread[];
+  image_review: ImageStroke[];
+  review_note: string;
   responses: ResponseEntry[];
   front_matter?: DisplayFrontMatter | null;
 };
@@ -50,6 +54,18 @@ type Selection = {
 };
 /** Regions that own their taps; React events from the portaled lightbox still bubble here. */
 const TAP_IGNORE = ".note-image, .note-image-placeholder, .note-lightbox, .note-embed, .note-embed-dialog";
+
+function positionCommentSheet(sheet: HTMLDialogElement) {
+  const view = window.visualViewport;
+  const height = view?.height ?? window.innerHeight;
+  // The keyboard can shorten innerHeight while the fixed dialog's containing block stays tall.
+  // Position from the visible rectangle itself, including any pan to the focused field.
+  sheet.style.setProperty("--comment-view-bottom", `${(view?.offsetTop ?? 0) + height}px`);
+  sheet.style.setProperty("--comment-view-left", `${view?.offsetLeft ?? 0}px`);
+  sheet.style.setProperty("--comment-view-width", `${view?.width ?? window.innerWidth}px`);
+  sheet.style.setProperty("--comment-viewport", `${height}px`);
+}
+
 export function CommentedViewer({
   content,
   markdown,
@@ -88,9 +104,11 @@ export function CommentedViewer({
   const lastTouchTap = useRef<{ at: number; x: number; y: number; scrollX: number; scrollY: number } | null>(null);
   const [pending, setPending] = useState<{ x: number; y: number } | null>(null);
   const [active, setActive] = useState<string | null>(null);
+  const [pinDraft, setPinDraft] = useState<ReviewPinDraft | null>(null);
   const [draft, setDraft] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const writing = useRef(false);
   const [showResolved, setShowResolved] = useState(false);
   const [reactionDrafts, setReactionDrafts] = useState<Record<string, ResponseChange>>({});
   const [reactionBusy, setReactionBusy] = useState(false);
@@ -101,8 +119,10 @@ export function CommentedViewer({
   const root = useRef<HTMLDivElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
-  const threads = snapshot?.rev === rev ? snapshot.comments : [];
+  const currentSnapshot = snapshot?.rev === rev && snapshot.content === content ? snapshot : null;
+  const threads = currentSnapshot?.comments ?? [];
   const thread = threads.find((t) => t.id === active);
+  const reviewStamp = currentSnapshot?.review_note ? { rev, note: currentSnapshot.review_note } : null;
   const openCount = threads.filter((t) => !t.resolved).length;
   const blocks = useMemo(() => reactionBlocksFromMarkdown(markdown), [markdown]);
   const visibleResponses = snapshot?.rev === rev ? snapshot.responses : initialResponses;
@@ -368,14 +388,7 @@ export function CommentedViewer({
       const view = window.visualViewport;
       const bottom = view ? view.offsetTop + view.height : window.innerHeight;
       setVisualBottom(bottom);
-      dialog.current?.style.setProperty(
-        "--comment-bottom",
-        `${view ? Math.max(0, window.innerHeight - view.height - view.offsetTop) : 0}px`,
-      );
-      dialog.current?.style.setProperty(
-        "--comment-viewport",
-        `${view?.height ?? window.innerHeight}px`,
-      );
+      if (dialog.current?.open) positionCommentSheet(dialog.current);
       if (!emojiOpenRef.current && performance.now() >= revealUntil) hide();
     }
     function scroll() {
@@ -397,6 +410,7 @@ export function CommentedViewer({
     document.addEventListener("keyup", keyboard, true);
     window.addEventListener("blur", cancel);
     window.addEventListener("scroll", scroll, true);
+    window.addEventListener("resize", viewport);
     window.visualViewport?.addEventListener("resize", viewport);
     window.visualViewport?.addEventListener("scroll", viewport);
     return () => {
@@ -415,6 +429,7 @@ export function CommentedViewer({
       document.removeEventListener("keyup", keyboard, true);
       window.removeEventListener("blur", cancel);
       window.removeEventListener("scroll", scroll, true);
+      window.removeEventListener("resize", viewport);
       window.visualViewport?.removeEventListener("resize", viewport);
       window.visualViewport?.removeEventListener("scroll", viewport);
     };
@@ -504,7 +519,7 @@ export function CommentedViewer({
     if (next !== undefined) chooseAuto(next);
   }
 
-  function open(id: string, rect: { left: number; bottom: number }) {
+  function open(id: string, rect: { left: number; bottom: number }, pin: ReviewPinDraft | null = null) {
     emojiOpenRef.current = false;
     setEmojiOpen(false);
     rankAbort.current?.abort();
@@ -516,11 +531,14 @@ export function CommentedViewer({
     // iOS can then show the keyboard without another tap on the field.
     flushSync(() => {
       setActive(id);
+      setPinDraft(pin);
+      if (pin) setSelection(null);
       setDraft("");
       setError("");
       setShowEmojiPicker(false);
     });
     const sheet = dialog.current!;
+    positionCommentSheet(sheet);
     if (!sheet.open) sheet.showModal();
     sheet.style.setProperty("--comment-x", `${rect.left}px`);
     sheet.style.setProperty(
@@ -530,8 +548,16 @@ export function CommentedViewer({
     window.getSelection()?.removeAllRanges();
     if (id !== "list") input.current?.focus({ preventScroll: true });
   }
-  async function submit(operation: CommentOperation) {
-    if (busy) return;
+  async function submit(operation: CommentOperation, stamp?: ReviewStamp): Promise<ReviewSaveResult> {
+    const mark = operation.action === "draw" || operation.action === "pin";
+    function fail(message: string, conflict = false): ReviewSaveResult {
+      setError(message);
+      return { status: conflict ? "conflict" : "error", message };
+    }
+    if (writing.current) return fail("Another change is saving. Try again in a moment.");
+    if (mark && (!stamp || stamp.rev !== rev || stamp.note !== reviewStamp?.note))
+      return fail("Note changed. Reopen the note before adding image marks.", true);
+    writing.current = true;
     readVersion.current++;
     setBusy(true);
     setError("");
@@ -540,31 +566,47 @@ export function CommentedViewer({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          if_rev: snapshot?.rev ?? rev,
+          if_rev: stamp?.rev ?? snapshot?.rev ?? rev,
+          review_note: stamp?.note,
           operations: [operation],
         }),
       });
       const data = await readJsonSafe(response);
-      if (isNoteSwitchedResponse(response.status, data)) return;
-      if (!response.ok) throw new Error(apiErrorMessage(data, "Couldn't save comment."));
+      if (!response.ok) {
+        if (response.status === 409 && typeof data.rev === "number") onRevision(data.rev);
+        const fallback = operation.action === "draw" ? "Couldn't save ink." : "Couldn't save comment.";
+        const message = apiErrorMessage(data, fallback);
+        if (!mark && isNoteSwitchedResponse(response.status, data)) return { status: "conflict", message };
+        return fail(message, response.status === 409 || response.status === 404);
+      }
       const next = data as Snapshot;
+      readVersion.current++;
       setSnapshot(next);
       await onChange(next.content, next.rev, next.responses, next.front_matter);
+      if (operation.action === "draw") return { status: "saved" };
       setDraft("");
       setSelection(null);
       emojiOpenRef.current = false;
       setEmojiOpen(false);
       setShowEmojiPicker(false);
       if (operation.action === "create") dialog.current?.close();
+      if (operation.action === "pin" && dialog.current?.open) {
+        setActive(operation.id);
+        setPinDraft(null);
+      }
+      return { status: "saved" };
     } catch (e) {
-      setError((e as Error).message);
+      return fail((e as Error).message);
     } finally {
+      writing.current = false;
       setBusy(false);
     }
   }
   function send() {
     if (!draft.trim() || busy) return;
     if (thread) void submit({ action: "reply", id: thread.id, text: draft });
+    else if (pinDraft)
+      void submit({ action: "pin", id: pinDraft.id, image_id: pinDraft.image_id, point: pinDraft.point, text: draft }, pinDraft.stamp);
     else if (selection)
       void submit({
         action: "create",
@@ -578,7 +620,8 @@ export function CommentedViewer({
     void submit({ action: "create", start: selection.start, end: selection.end, text: emoji });
   }
   const writeResponses = useCallback(async (changes: ResponseChange[]) => {
-    if (reactionBusy || !snapshot || snapshot.rev !== rev) return;
+    if (writing.current || !snapshot || snapshot.rev !== rev) return;
+    writing.current = true;
     setReactionBusy(true);
     setReactionError("");
     try {
@@ -605,21 +648,22 @@ export function CommentedViewer({
     } catch (error) {
       setReactionError((error as Error).message);
     } finally {
+      writing.current = false;
       setReactionBusy(false);
     }
-  }, [reactionBusy, snapshot, rev, onRevision, onChange, content, noteFetch]);
+  }, [snapshot, rev, onRevision, onChange, content, noteFetch]);
   function changeReaction(change: ResponseChange, persist: boolean) {
     setReactionDrafts(previous => ({ ...previous, [change.block_id]: change }));
     reactionSaveDelay.current = persist ? 0 : 350;
     setReactionError("");
   }
   useEffect(() => {
-    if (reactionBusy || reactionError || !snapshot || snapshot.rev !== rev) return;
+    if (busy || reactionBusy || reactionError || !snapshot || snapshot.rev !== rev) return;
     const pending = blocks.find(block => reactionDrafts[block.id]);
     if (!pending) return;
     const timer = setTimeout(() => void writeResponses([reactionDrafts[pending.id]]), reactionSaveDelay.current);
     return () => clearTimeout(timer);
-  }, [blocks, reactionBusy, reactionError, reactionDrafts, snapshot, rev, writeResponses]);
+  }, [blocks, busy, reactionBusy, reactionError, reactionDrafts, snapshot, rev, writeResponses]);
   return (
     <>
       {toolbar(
@@ -686,7 +730,18 @@ export function CommentedViewer({
           if (nearby) { e.preventDefault(); void tapWord(e.clientX, e.clientY); }
         }}
       >
-        <ContentViewer content={content} markdown={markdown} reactionBlocks={blocks} comments={threads} responses={visibleResponses} drafts={reactionDrafts} onReaction={changeReaction} onTextFocus={setReactionTextFocused} busy={!snapshot || snapshot.rev !== rev} />
+        <ImageReviewContext.Provider value={{
+          stamp: reviewStamp,
+          busy: busy || reactionBusy,
+          ink: currentSnapshot?.image_review ?? [],
+          threads,
+          pendingPin: pinDraft,
+          draw: (stroke, stamp) => submit({ action: "draw", ...stroke }, stamp),
+          pin: (pin, rect) => open("new", rect, pin),
+          openThread: open,
+        }}>
+          <ContentViewer content={content} markdown={markdown} reactionBlocks={blocks} comments={threads} responses={visibleResponses} drafts={reactionDrafts} onReaction={changeReaction} onTextFocus={setReactionTextFocused} busy={!snapshot || snapshot.rev !== rev} />
+        </ImageReviewContext.Provider>
       </div>
       {/* Saving is silent on screen (screen readers still hear it); only a failure shows. */}
       {blocks.length > 0 && (reactionError
@@ -772,6 +827,7 @@ export function CommentedViewer({
         aria-label={active === "list" ? "Comments" : "Comment thread"}
         onClose={() => {
           setActive(null);
+          setPinDraft(null);
           setSelection(null);
           setShowEmojiPicker(false);
         }}
@@ -804,8 +860,8 @@ export function CommentedViewer({
           ) : (
             <blockquote className="comment-quote">
               {thread
-                ? plainQuote(thread.anchor.exact)
-                : (selection?.text ?? "")}
+                ? thread.image_pin?.label ?? plainQuote(thread.anchor.exact)
+                : pinDraft?.label ?? selection?.text ?? ""}
             </blockquote>
           )}
           {thread && (
@@ -868,7 +924,7 @@ export function CommentedViewer({
                   </span>
                   <span className="comment-anchor">
                     {t.resolved && <Check aria-hidden="true" />}
-                    <span>{plainQuote(t.anchor.exact)}</span>
+                    <span>{t.image_pin?.label ?? plainQuote(t.anchor.exact)}</span>
                   </span>
                   <span className="comment-body">{t.messages[0].text}</span>
                 </button>
@@ -885,7 +941,7 @@ export function CommentedViewer({
           <>
             {thread?.location.state === "outdated" && (
               <p className="comment-author">
-                Outdated · Original quote
+                {thread.image_pin ? "Outdated · Image removed" : "Outdated · Original quote"}
               </p>
             )}
             <div className="comment-messages comment-thread-body">
@@ -929,7 +985,7 @@ export function CommentedViewer({
                 className="comment-icon group"
                 type="submit"
                 label={thread ? "Send reply" : "Send comment"}
-                disabled={busy || !draft.trim() || (!thread && !selection)}
+                disabled={busy || !draft.trim() || (!thread && !selection && !pinDraft)}
               >
                 <Send size={16} />
               </ToolbarButton>

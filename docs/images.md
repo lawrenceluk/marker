@@ -13,6 +13,14 @@ images API answers 503, the editor hides "Insert image", and any
 `marker-asset:` image renders as an "Image unavailable" placeholder. Notes
 otherwise work exactly as before.
 
+## Reviewing an image
+
+Tap a loaded image in a note. In Pan, drag to move around the image and pinch or use the zoom buttons to magnify it. Draw saves a stroke when you lift. In Pin, tap a detail and send a comment. Switch to Pan to open a numbered pin and reply in its thread.
+
+The note stores each point as a fraction of the image width and height, measured from the top left. Uploaded images use their `marker-asset:` id. External images use their full HTTPS URL, so a stable URL should continue to serve the same image. Repeated uses of the same source within a note share its markup.
+
+To read feedback, request `GET /api/comments?status=all` with the note credentials. Ink appears in `image_review` and pin threads carry `image_pin`. Both identify the source with `image_id`. A pin uses the usual thread ID for replies and resolution.
+
 ## Embeds
 
 The same API stores embeds: one self-contained HTML file (`content_type:

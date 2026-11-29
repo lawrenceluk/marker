@@ -4,11 +4,15 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { createPortal } from "react-dom";
 import { EMBED_SCHEME } from "../lib/embedPolicy";
 import { useNoteSession } from "./NoteSession";
+import { usePreview } from "./Preview";
+import { ASSET_SCHEME, externalImageSrc, imageAssetId, reviewImageId } from "../lib/image-review";
+import { ImageReviewCanvas, ImageReviewContext, ImageReviewMarks } from "./ImageReviewCanvas";
 
-export const ASSET_SCHEME = "marker-asset:";
-const ASSET_ID = /^[A-Za-z0-9_-]{22}$/;
+export { ASSET_SCHEME };
 const REFRESH_COOLDOWN_MS = 10_000;
 const RECHECK_AFTER_MS = 30 * 60_000;
+// Payout demo notes can outlive the signed-in session on their original Preview host.
+const PREVIEW_PAYOUT_SAMPLE = /^https:\/\/marker-[a-z0-9]{9}-lawrence-luks-projects\.vercel\.app\/samples\/release-review\.png$/;
 
 type AssetUrlsValue = {
   enabled: boolean;
@@ -87,19 +91,6 @@ export function markerUrlTransform(url: string, fallback: (url: string) => strin
   return url.startsWith(ASSET_SCHEME) || url.startsWith(EMBED_SCHEME) ? url : fallback(url);
 }
 
-/** External images load over https only; anything else is not fetched. */
-function externalSrc(src: string): string | null {
-  try {
-    const url = new URL(src);
-    if (url.protocol === "https:") return url.href;
-    if (url.protocol === "http:") {
-      url.protocol = "https:";
-      return url.href;
-    }
-  } catch {}
-  return null;
-}
-
 function Placeholder({ alt, state }: { alt: string; state: "loading" | "unavailable" }) {
   return <span className="note-image-placeholder" role="img" aria-label={alt || (state === "loading" ? "Loading image" : "Image unavailable")} data-state={state}>
     <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" stroke="currentColor" strokeWidth="1.5" /><circle cx="9" cy="10" r="1.75" stroke="currentColor" strokeWidth="1.5" /><path d="m4 18 5-5 4 4 2.5-2.5L20 18" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" /></svg>
@@ -122,27 +113,43 @@ function Lightbox({ src, alt, onClose }: { src: string; alt: string; onClose: ()
 
 export function NoteImage({ src, alt = "", title }: { src?: string; alt?: string; title?: string }) {
   const assets = useAssetUrls();
+  const review = useContext(ImageReviewContext);
+  const preview = usePreview();
   const [open, setOpen] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
-  const assetId = src?.startsWith(ASSET_SCHEME) ? src.slice(ASSET_SCHEME.length) : null;
-  const validAsset = assetId !== null && ASSET_ID.test(assetId);
-  const resolved = !src ? null : assetId !== null ? (validAsset ? assets?.urls[assetId] ?? null : null) : externalSrc(src);
+  const assetId = imageAssetId(src);
+  const external = src && !assetId ? externalImageSrc(src) : null;
+  // Fetch the bundled copy on this origin, but keep the source URL as the saved mark identity.
+  const displayUrl = preview && external && PREVIEW_PAYOUT_SAMPLE.test(external) ? "/samples/release-review.png" : external;
+  const resolved = assetId ? assets?.urls[assetId] ?? null : displayUrl;
+  const imageId = review && src ? reviewImageId(src) : null;
+  const [loaded, setLoaded] = useState<{ src: string; width: number; height: number } | null>(null);
   const refresh = assets?.refresh;
   const broken = !resolved || failed === resolved;
   // An expired presigned URL fails like a missing object, so a failure asks for fresh URLs once per check window.
-  const canRefresh = validAsset && Boolean(assets?.enabled) && !assets?.recentlyChecked(assetId!);
+  const canRefresh = Boolean(assetId && assets?.enabled && !assets.recentlyChecked(assetId));
 
   useEffect(() => {
-    if (broken && canRefresh) refresh?.(assetId!);
+    if (broken && canRefresh && assetId) refresh?.(assetId);
   }, [assetId, broken, canRefresh, refresh]);
 
   if (broken) return <Placeholder alt={alt} state={canRefresh ? "loading" : "unavailable"} />;
 
   return <>
-    <button type="button" className="note-image" aria-label={alt ? `Open image: ${alt}` : "Open image"} onClick={() => setOpen(true)}>
-      {/* eslint-disable-next-line @next/next/no-img-element -- presigned or external URLs, not optimizable */}
-      <img src={resolved} alt={alt} title={title} loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setFailed(resolved)} />
+    <button type="button" className="note-image" aria-label={alt ? `Open image: ${alt}` : "Open image"} onClick={event => { event.preventDefault(); setOpen(true); }}>
+      <span className="note-image-frame">
+        {/* eslint-disable-next-line @next/next/no-img-element -- presigned or external URLs, not optimizable */}
+        <img src={resolved} alt={alt} title={title} loading="lazy" decoding="async" referrerPolicy="no-referrer"
+          onLoad={event => {
+            const { naturalWidth: width, naturalHeight: height } = event.currentTarget;
+            if (width && height) setLoaded({ src: resolved, width, height });
+          }}
+          onError={() => setFailed(resolved)} />
+        {review && imageId && loaded?.src === resolved && <ImageReviewMarks image={loaded} imageId={imageId} review={review} />}
+      </span>
     </button>
-    {open && <Lightbox src={resolved} alt={alt} onClose={() => setOpen(false)} />}
+    {open && (review && imageId
+      ? <ImageReviewCanvas key={imageId} src={resolved} alt={alt} imageId={imageId} review={review} onClose={() => setOpen(false)} />
+      : <Lightbox src={resolved} alt={alt} onClose={() => setOpen(false)} />)}
   </>;
 }

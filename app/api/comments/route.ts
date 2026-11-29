@@ -1,10 +1,16 @@
+import { createHash } from "node:crypto";
 import { displayFrontMatter } from "@/app/lib/frontmatter";
 import { NextRequest, NextResponse } from "next/server";
 import { normalizeKey } from "@/app/lib/key";
 import { requireNoteKey } from "@/app/lib/noteApi";
 import { applyNoIndexHeaders } from "@/app/lib/robots";
 import { readNote, readAccessedNote, commitComments, MAX_CONTENT_BYTES } from "@/app/lib/notes";
-import { applyComments, locateThreads } from "@/app/lib/comments";
+import { applyComments, applyImageReview, locateThreads } from "@/app/lib/comments";
+
+// Bind image additions to the note's lifetime as well as its revision.
+function reviewNote(key: string, storageId: string | null, createdAt: number | null) {
+  return createHash("sha256").update(JSON.stringify([key, storageId ?? createdAt])).digest("base64url");
+}
 
 function json(value: unknown, status = 200) {
   const response = NextResponse.json(value, { status });
@@ -28,6 +34,8 @@ export async function GET(request: NextRequest) {
       (t) => status === "all" || t.resolved === (status === "resolved"),
     ),
     responses: note.responses,
+    image_review: note.imageReview,
+    review_note: reviewNote(key, note.storageId, note.createdAt),
   });
 }
 export async function POST(request: NextRequest) {
@@ -65,22 +73,30 @@ export async function POST(request: NextRequest) {
       },
       409,
     );
+  const reviews = Array.isArray(body.operations) && body.operations.length <= 50 &&
+    body.operations.some((op: { action?: unknown } | null) => op?.action === "draw" || op?.action === "pin");
+  if (reviews) {
+    if (typeof body.review_note !== "string")
+      return json({ error: "Image review snapshot is required" }, 400);
+    if (body.review_note !== reviewNote(key, before.storageId, before.createdAt))
+      return json({ error: "Note changed; reopen it before adding image marks", rev: before.rev }, 409);
+  }
   let comments;
+  let ink;
+  const agent = Boolean(normalizeKey(body.key));
   try {
     // Browser uses its cookie; explicit bearer-key callers are labeled Agent.
-    // These are presentation roles, not authenticated identities.
-    comments = applyComments(
-      before.content,
-      before.comments,
-      body.operations,
-      before.rev,
-      normalizeKey(body.key) ? "Agent" : "You",
-    );
+    const author = agent ? "Agent" : "You";
+    if (reviews) {
+      ({ comments, ink } = applyImageReview(before.content, before.comments, before.imageReview, body.operations, before.rev, author));
+    } else {
+      comments = applyComments(before.content, before.comments, body.operations, before.rev, author);
+    }
   } catch (error) {
     return json({ error: (error as Error).message }, 400);
   }
   const content = body.content ?? before.content;
-  const result = await commitComments(key, before, content, comments, normalizeKey(body.key) ? "agent" : "human");
+  const result = await commitComments(key, before, content, comments, agent ? "agent" : "human", ink);
   if (result.status !== "ok")
     return json(
       {
@@ -88,6 +104,7 @@ export async function POST(request: NextRequest) {
           result.status === "missing"
             ? "Note not found"
             : "Note or comments changed; reload and review before retrying",
+        rev: result.status === "conflict" ? result.rev : undefined,
       },
       result.status === "missing" ? 404 : 409,
     );
@@ -97,5 +114,7 @@ export async function POST(request: NextRequest) {
     front_matter: displayFrontMatter(content),
     comments: locateThreads(content, result.comments),
     responses: before.responses,
+    image_review: ink ?? before.imageReview,
+    review_note: reviewNote(key, result.storageId, before.createdAt),
   });
 }

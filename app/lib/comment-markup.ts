@@ -23,6 +23,7 @@ export function commentMarkup(source: string, comments: LocatedThread[]) {
       const intersecting = comments.filter(
         (t) =>
           !t.resolved &&
+          !t.image_pin &&
           t.location.state === "attached" &&
           t.location.start < end &&
           t.location.end > start,
