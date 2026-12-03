@@ -13,6 +13,12 @@ test("/llms.txt serves exactly the home page's Copy agent prompt text", async ()
   assert.equal(body, `${MARKER_AGENT_PROMPT}\n\n${REACTION_AGENT_PROMPT}`);
   assert.match(body, /## Images/);
   assert.match(body, /## Embeds/);
+  assert.match(body, /## Image review: pins and ink/);
+});
+
+test("Agent prompt documents the image review operations the comments API accepts", () => {
+  for (const field of ['action:"pin", id, image_id, point:{x,y}, text', 'action:"draw", id, image_id, points:[{x,y}, ...]', "review_note", "image_review", "image_pin"])
+    assert.ok(MARKER_AGENT_PROMPT.includes(field), field);
 });
 
 test("Agent prompt states the server's 10-embed limit", async () => {
