@@ -17,6 +17,7 @@ interface ContentEditorProps {
   onSave: () => void;
   onCancel: () => void;
   isSaving: boolean;
+  saveError: string | null;
   isNew: boolean;
   /** Whether this deployment can store images. */
   imagesEnabled?: boolean;
@@ -49,6 +50,7 @@ export function ContentEditor({
   onSave,
   onCancel,
   isSaving,
+  saveError,
   isNew,
   imagesEnabled = false,
 }: ContentEditorProps) {
@@ -288,6 +290,7 @@ export function ContentEditor({
         </div>
       </div>
       <div className="note-shell flex min-h-0 flex-1 flex-col py-4">
+        {saveError && <div role="alert" className="banner-error mb-2">{saveError}</div>}
         {uploadError && (
           <p role="alert" className="mb-2 text-sm text-danger">{uploadError}</p>
         )}
