@@ -32,27 +32,28 @@ this table won't compile to a utility.
 | `--text-xl` | 24px | 32px |
 | `--text-2xl` | 32px | 40px |
 
-`2xs` is only for the comment-count badge. Prose body text keeps a 1.6 line
-height (25.6px) for reading; single-line UI uses the token line height.
-Weights are 400, 500, 600 and 700 only. There is no letter-spacing or
-text-transform.
+The comment-count badge is the only use of `2xs`. Single-line UI uses the token line height. Prose uses `--prose-line` (1.625rem, normally 26px) and the editor shares that line height. Weights are 400, 500, 600 and 700. Text keeps its natural spacing and case.
+
+## Reading column
+
+Home, folders, the reader and the editor share `.note-shell`. The measure is 37.5rem (600px, about 82 characters of 16px Geist), with 1rem insets on a phone. Below 1120px the column centres. From 1120px the left inset grows with the viewport from 2.5rem to 6rem and the [comment rail](commenting-design.md#comment-rail) occupies the right gutter. The reading edge stays put when the comment count changes. The update nudge and toasts centre on the column.
+
+The first toolbar icon lines up with the text. Its 20px glyph sits 14px inside a 48px target. The toolbar starts 24px from the top, spans one row and has no bottom rule.
 
 ## Heading hierarchy
 
-The note H1 is the canonical page title. UI page titles (the `<h1>` on Home and
-`/c`) use the same style, so every page has one top-level heading style.
+Home and folder titles share the note title style. Headings balance across lines.
 
-| Level | Size / line height | Weight | Notes |
-| --- | --- | --- | --- |
-| H1 · page title | 32 / 40 | 700 | |
-| H2 | 24 / 32 | 600 | |
-| H3 | 20 / 28 | 600 | |
-| H4 | 16 / 24 | 600 | |
-| H5 · H6 | 14 / 20 | 600 | The system has no separate H6; `######` renders as H5. |
+| Level | Size / line height | Weight |
+| --- | --- | --- |
+| H1 · page title | 24 / 32 | 700 |
+| H2 | 20 / 28 | 600 |
+| H3 | 16 / 26 | 600 |
+| H4 · H5 · H6 | 14 / 20 | 600 |
 
-Links are body text in `--foreground` with a 1px underline at a pinned
-0.2em offset; hover thickens it to 2px. They never change colour, and the
-underline only grows downward, so nothing moves.
+Paragraphs are ¾ of a line apart. Allow 1½ lines above a section, one above a subsection, ½ between adjacent headings and ¼ between list items. The first heading sits one line below the toolbar or byline. Lists use muted markers. Quotes have a 1px ink rule. Tables, code blocks, embeds and choice questions have one line of space on each side. Code blocks use square corners and 14/22 Geist Mono, with space above the first line on touch screens for Copy.
+
+Links use `--foreground` with a 1px underline at a fixed 0.2em offset. On hover the underline grows down to 2px without moving the text.
 
 ## Colour tokens used by text
 
@@ -108,38 +109,18 @@ place of the old banner.
 
 ## Tables
 
-Figma `TableRow` and `TableRecord` (Components (new)); the phone screens
-"Mobile — table, stacked / scroll / today" show them in a note.
+Figma’s `TableRow` and `TableRecord` components define the two layouts.
 
-- Rules, not boxes: a 1px ink rule over the table, a hairline under every
-  row, no vertical rules, no header fill. Cells are top-aligned; columns are
-  separated by a gap (16px, 12px on a phone), not by padding inside a box.
-- Each table sits in a `.prose-table` wrapper, which is a size container.
-  Below 640px of width the grid takes the phone density (UI/Small headers,
-  UI/Small Relaxed cells).
-- A **prose table** stacks below 640px: each row becomes a record whose
-  heading is the first cell, with every other cell under its column name
-  (Mono/Meta, muted). A table is prose when it has 3 or more columns and any
-  body cell runs past 60 characters (`app/lib/tableShape.ts`). Short-value
-  tables never stack, even on a phone.
-- A grid that still doesn't fit scrolls sideways, out to the screen edge,
-  and fades at the edge while there is more to see. Links in cells break only
-  when a word can't fit, so columns never collapse to a letter, and are never
-  hyphenated.
-- The agent brief draws the same line for authors: tables are for comparing
-  short values; when a cell would need a sentence, write a list of items
-  with bold leads instead. Stacking is the fallback for tables that don't.
+- Tables use tabular figures, a 1px ink rule across the top and a hairline under each row. Cells align at the top, with 16px between columns or 12px on phones. There are no vertical rules or header fills.
+- Each `.prose-table` wrapper is a size container. Below the full 37.5rem measure it takes the phone density (UI/Small headers, UI/Small Relaxed cells).
+- A **prose table** stacks below the same threshold. The first cell becomes a record heading, with each other cell under its column name (Mono/Meta, muted). A table qualifies when it has three or more columns and any body cell runs past 60 characters (`app/lib/tableShape.ts`). Short-value grids remain grids.
+- Wide grids scroll inside their own frame. The right edge fades while more content is available and reaches the screen edge on a phone. Links break only when a word cannot fit and never hyphenate.
+- Use grids for comparisons of short values. If cells need whole sentences, the agent brief recommends a list of items with bold leads.
 
-On a phone the scroll arrows fade out while the page moves and come back
-once it settles, so they never sit over text being read.
+Scroll arrows fade while the page moves wherever the controls could cover content. They stay hidden over a table or comment preview until it clears the controls.
 
 ## Checking against Figma
 
-`tests/fixtures/figma-tokens.json` is an export of the Figma file's Foundations
-variables (each carries its CSS name as WEB code syntax) and text styles.
-`tests/browser/figma-eval.spec.ts` grades the running app against it in light
-and dark, one property per row: colours as composited over paper, motion
-values, and size, line height, weight, family and underline for each prose
-style. It passes only at 100% and attaches the graded table to the report.
-After changing Foundations in Figma, re-export the fixture before changing
-`app/globals.css`; a failing row names the exact token that drifted.
+`tests/browser/figma-eval.spec.ts` grades the running app against `tests/fixtures/figma-tokens.json`. It checks light and dark colours composited over paper, motion values and each prose style’s size, exact line height, weight, family and underline. `figma-surfaces.spec.ts` checks the toolbar and other controls. Both require 100% and attach the graded table to the report.
+
+The December 2026 reading review changes H1–H4, the prose and code lines, and the toolbar height and rule. The two fixtures record these approved adjustments in `source.review`. Preserve them when refreshing the underlying Figma exports until Foundations and Header match. The other styles, motion and colour targets still come from the exports.
