@@ -1,6 +1,26 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { layoutRail } from "../app/lib/comment-rail";
+import { layoutRail, railThreads } from "../app/lib/comment-rail";
+import type { LocatedThread } from "../app/lib/comments";
+
+test("keyboard order follows source offsets and pins on an image go top to bottom, then left to right", () => {
+  function thread(id: string, start: number, point?: { x: number; y: number }): LocatedThread {
+    return {
+      id, resolved: false, created_rev: 1, messages: [],
+      location: { state: "attached", start, end: start + 1, text: id },
+      anchor: { exact: id, prefix: "", suffix: "" },
+      image_pin: point && { image_id: "sample", label: id, point },
+    };
+  }
+  const input: LocatedThread[] = [
+    thread("last", 50), thread("bottom", 8, { x: 0, y: 1 }), thread("right", 8, { x: 1, y: 0 }),
+    thread("left", 8, { x: 0, y: 0 }), thread("first", 2),
+    { ...thread("resolved", 3), resolved: true },
+    { ...thread("gone", 4), location: { state: "outdated", text: null } },
+  ];
+  assert.deepEqual(railThreads(input).map(t => t.id), ["first", "left", "right", "bottom", "last"]);
+  assert.equal(input[0].id, "last");
+});
 
 test("the rail starts at zero and measures only as far as its last preview", () => {
   assert.deepEqual(layoutRail([]), { tops: new Map(), height: 0 });

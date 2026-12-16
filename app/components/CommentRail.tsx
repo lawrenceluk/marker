@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useRef, type RefObject } from "react";
-import { layoutRail } from "../lib/comment-rail";
+import { useEffect, useMemo, useRef, type RefObject } from "react";
+import { layoutRail, railThreads } from "../lib/comment-rail";
 import { commentTop } from "../lib/comment-presentation";
 import type { LocatedThread } from "../lib/comments";
 
@@ -33,6 +33,7 @@ function anchorTops(host: HTMLElement, origin: number) {
 export function CommentRail({ host, dialog, actions, threads, pending, activeId, onOpen }: Props) {
   const rail = useRef<HTMLElement>(null);
   const opener = useRef<HTMLButtonElement | null>(null);
+  const previews = useMemo(() => railThreads(threads), [threads]);
 
   useEffect(() => {
     // A revision change removes stale cards immediately. Keep the previous
@@ -107,10 +108,10 @@ export function CommentRail({ host, dialog, actions, threads, pending, activeId,
       window.visualViewport?.removeEventListener("resize", place);
       window.visualViewport?.removeEventListener("scroll", place);
     };
-  }, [host, dialog, actions, threads, activeId, pending]);
+  }, [host, dialog, actions, previews, activeId, pending]);
 
   return <aside ref={rail} className="comment-rail" aria-label="Open comments">
-    {threads.map(thread => !thread.resolved && thread.location.state === "attached" && (
+    {previews.map(thread => (
       <button type="button" key={thread.id} className="rail-card" data-thread={thread.id}
         onClick={event => {
           opener.current = event.currentTarget;

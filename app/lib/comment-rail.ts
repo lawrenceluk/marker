@@ -1,7 +1,19 @@
+import type { LocatedThread } from "./comments";
+
 type Preview = { id: string; anchor: number; height: number };
 type Slot = { top: number; bottom: number };
 
 const GAP = 16;
+
+/** Use the same reading order for Tab and for previews sharing a line. */
+export function railThreads(threads: readonly LocatedThread[]) {
+  return threads.flatMap(thread => {
+    if (thread.resolved || thread.location.state !== "attached") return [];
+    const { x = 0, y = 0 } = thread.image_pin?.point ?? {};
+    return [{ thread, start: thread.location.start, x, y }];
+  }).sort((a, b) => a.start - b.start || a.y - b.y || a.x - b.x)
+    .map(({ thread }) => thread);
+}
 
 /**
  * All distances are relative to the rail, including the slot reserved for a

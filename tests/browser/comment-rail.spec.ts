@@ -20,10 +20,11 @@ async function openNote(page: Page, request: APIRequestContext) {
     action: "create", start: content.indexOf(quote), end: content.indexOf(quote) + quote.length,
     text: index ? `Comment ${index + 1}` : "A longer question. ".repeat(25).trim(),
   }));
-  const response = await request.post("/api/comments", { data: { key, if_rev: (await note.json()).rev, operations } });
+  // Enter the comments from bottom to top, including two on the same line.
+  const response = await request.post("/api/comments", { data: { key, if_rev: (await note.json()).rev, operations: operations.reverse() } });
   await expect(response).toBeOK();
   const { rev, comments } = await response.json();
-  const replies = ["First reply", "Second reply"].map(text => ({ action: "reply", id: comments[0].id, text }));
+  const replies = ["First reply", "Second reply"].map(text => ({ action: "reply", id: comments.at(-1).id, text }));
   await expect(await request.post("/api/comments", { data: { key, if_rev: rev, operations: replies } })).toBeOK();
   await page.goto(`/?key=${key}&persist=1`);
   await expect(page.locator("mark").first()).toBeVisible();
@@ -86,6 +87,11 @@ test("a pushed preview opens in place and a growing thread clears the neighborin
   const first = await box(cards.first()), second = await box(cards.nth(1));
   expect(first.y).toBeCloseTo((await box(page.locator("mark").first())).y, 0);
   expect(second.y).toBeCloseTo(first.y + first.height + 16, 0);
+  await cards.first().focus();
+  await page.keyboard.press("Tab");
+  await expect(cards.filter({ hasText: "Comment 2" })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(cards.filter({ hasText: "Comment 3" })).toBeFocused();
   const sheet = page.getByRole("dialog", { name: "Comment thread" });
   await cards.nth(1).press("Enter");
   await expect(sheet).toContainText("Comment 2");
