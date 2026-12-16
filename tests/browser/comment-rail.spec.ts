@@ -122,6 +122,20 @@ test("a wide landscape touchscreen keeps the thread actions inside the rail", as
   await expect(sheet).toBeHidden();
 });
 
+test("an open reply stays in view when a wide reader becomes a short popover", async ({ page, request }, info) => {
+  test.skip(info.project.name !== "chromium", "Desktop popover");
+  await page.setViewportSize({ width: 1300, height: 900 });
+  await openNote(page, request);
+  await page.locator(".rail-card").last().click();
+  const sheet = page.getByRole("dialog", { name: "Comment thread" });
+  await sheet.getByLabel("Reply as You").fill("Keep this draft");
+  await page.setViewportSize({ width: 960, height: 330 });
+  await expect(sheet).toBeInViewport({ ratio: 1 });
+  await expect(sheet.getByLabel("Reply as You")).toHaveValue("Keep this draft");
+  await sheet.getByRole("button", { name: "Close" }).click();
+  await expect(sheet).toBeHidden();
+});
+
 test("a dense rail scrolls to the last card and holds its place behind a modal thread", async ({ page, request }, info) => {
   test.skip(info.project.name !== "chromium", "Wide reader");
   await page.setViewportSize({ width: 1120, height: 670 });

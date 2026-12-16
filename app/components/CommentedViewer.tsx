@@ -17,7 +17,7 @@ import { ScrollActions } from "./ScrollActions";
 import { ContentViewer, type ResponseChange } from "./ContentViewer";
 import { ToolbarButton, toolbarButtonClass } from "./ToolbarButton";
 import { SelectionActionButton } from "./SelectionActionButton";
-import { GROUP_HEIGHT, SELECTION_BAR_CLEARANCE, marginSpot, plainQuote, selectionBubble, selectionRevealScroll } from "../lib/comment-presentation";
+import { GROUP_HEIGHT, SELECTION_BAR_CLEARANCE, commentTop, marginSpot, plainQuote, selectionBubble, selectionRevealScroll } from "../lib/comment-presentation";
 import { selectSourceRange, sourceSelection, tapSourceOffset } from "../lib/comment-markup";
 import { adjacentSizeCandidate, heuristicRanking, tapCandidates, tapContext, type TapCandidate } from "../lib/tap-select";
 import type { CommentOperation, LocatedThread } from "../lib/comments";
@@ -57,7 +57,7 @@ type Selection = {
 /** Regions that own their taps; React events from the portaled lightbox still bubble here. */
 const TAP_IGNORE = ".note-image, .note-image-placeholder, .note-lightbox, .note-embed, .note-embed-dialog";
 
-function positionCommentSheet(sheet: HTMLDialogElement) {
+function positionCommentSheet(sheet: HTMLDialogElement, preferredTop: number) {
   const view = window.visualViewport;
   const height = view?.height ?? window.innerHeight;
   // The keyboard can shorten innerHeight while the fixed dialog's containing block stays tall.
@@ -66,6 +66,7 @@ function positionCommentSheet(sheet: HTMLDialogElement) {
   sheet.style.setProperty("--comment-view-left", `${view?.offsetLeft ?? 0}px`);
   sheet.style.setProperty("--comment-view-width", `${view?.width ?? window.innerWidth}px`);
   sheet.style.setProperty("--comment-viewport", `${height}px`);
+  sheet.style.setProperty("--comment-y", `${commentTop(preferredTop, sheet.offsetHeight)}px`);
 }
 
 export function CommentedViewer({
@@ -120,6 +121,7 @@ export function CommentedViewer({
   const readVersion = useRef(0);
   const root = useRef<HTMLDivElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
+  const popoverTop = useRef(0);
   const actions = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const currentSnapshot = snapshot?.rev === rev && snapshot.content === content ? snapshot : null;
@@ -391,7 +393,7 @@ export function CommentedViewer({
       const view = window.visualViewport;
       const bottom = view ? view.offsetTop + view.height : window.innerHeight;
       setVisualBottom(bottom);
-      if (dialog.current?.open) positionCommentSheet(dialog.current);
+      if (dialog.current?.open) positionCommentSheet(dialog.current, popoverTop.current);
       if (!emojiOpenRef.current && performance.now() >= revealUntil) hide();
     }
     function scroll() {
@@ -401,6 +403,10 @@ export function CommentedViewer({
       if (!emojiOpenRef.current) hide();
     }
     viewport();
+    const resize = new ResizeObserver(() => {
+      if (dialog.current?.open) positionCommentSheet(dialog.current, popoverTop.current);
+    });
+    resize.observe(dialog.current!);
     document.addEventListener("selectionchange", changed);
     document.addEventListener("pointerdown", pointerStart, true);
     document.addEventListener("pointerup", pointerEnd, true);
@@ -417,6 +423,7 @@ export function CommentedViewer({
     window.visualViewport?.addEventListener("resize", viewport);
     window.visualViewport?.addEventListener("scroll", viewport);
     return () => {
+      resize.disconnect();
       rankAbort.current?.abort();
       clearTimeout(timer);
       cancelAnimationFrame(frame);
@@ -542,13 +549,10 @@ export function CommentedViewer({
     });
     const sheet = dialog.current!;
     sheet.toggleAttribute("data-reader-thread", id !== "list" && !pin && !fromLightbox);
-    positionCommentSheet(sheet);
+    popoverTop.current = rect.bottom + 8;
     if (!sheet.open) sheet.showModal();
     sheet.style.setProperty("--comment-x", `${rect.left}px`);
-    sheet.style.setProperty(
-      "--comment-y",
-      `${Math.max(8, Math.min(rect.bottom + 8, window.innerHeight - sheet.offsetHeight - 12))}px`,
-    );
+    positionCommentSheet(sheet, popoverTop.current);
     window.getSelection()?.removeAllRanges();
     if (id !== "list") input.current?.focus({ preventScroll: true });
   }

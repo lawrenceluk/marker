@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, type RefObject } from "react";
 import { layoutRail } from "../lib/comment-rail";
+import { commentTop } from "../lib/comment-presentation";
 import type { LocatedThread } from "../lib/comments";
 
 type Props = {
@@ -52,11 +53,8 @@ export function CommentRail({ host, dialog, actions, threads, activeId, onOpen }
         // Open where the preview would rest, even if another preview pushed it down.
         const resting = activeId ? rest.tops.get(activeId) : undefined;
         const preferred = resting === undefined ? parseFloat(sheet.style.getPropertyValue("--comment-y")) : origin + resting;
-        const view = window.visualViewport;
-        const start = view?.offsetTop ?? 0;
-        const end = start + (view?.height ?? window.innerHeight);
         const height = sheet.getBoundingClientRect().height;
-        const top = Math.max(start + 8, Math.min(preferred, end - height - 12));
+        const top = commentTop(preferred, height);
         sheet.style.setProperty("--rail-y", `${top}px`);
         slot = { top: top - origin, bottom: top - origin + height };
       } else if (controls.childElementCount) {
@@ -90,6 +88,7 @@ export function CommentRail({ host, dialog, actions, threads, activeId, onOpen }
     window.addEventListener("resize", place);
     window.addEventListener("scroll", onScroll, { passive: true });
     window.visualViewport?.addEventListener("resize", place);
+    window.visualViewport?.addEventListener("scroll", place);
     place();
     // Native close cannot restore focus to the preview until it is visible again.
     if (!activeId && opener.current) {
@@ -102,6 +101,7 @@ export function CommentRail({ host, dialog, actions, threads, activeId, onOpen }
       window.removeEventListener("resize", place);
       window.removeEventListener("scroll", onScroll);
       window.visualViewport?.removeEventListener("resize", place);
+      window.visualViewport?.removeEventListener("scroll", place);
     };
   }, [host, dialog, actions, threads, activeId]);
 
