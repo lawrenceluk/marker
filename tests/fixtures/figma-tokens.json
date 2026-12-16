@@ -2,7 +2,8 @@
   "source": {
     "fileKey": "Ov96GbFnYeWrUXw7Olvyn7",
     "exportedAt": "2026-10-13",
-    "note": "Exported from the Figma file's Foundations variables and text styles via the Figma MCP. Regenerate after any Foundations change; tests/browser/figma-eval.spec.ts grades the app against it."
+    "note": "Exported from the Figma file's Foundations variables and text styles via the Figma MCP. Regenerate after any Foundations change; tests/browser/figma-eval.spec.ts grades the app against it.",
+    "review": "2026-12-16 Marker reading review overrides the export for H1–H4, the 26px prose line (including italic, links and table headers) and 14/22 code. Preserve these until Foundations catches up."
   },
   "color": {
     "bg/paper": {
@@ -271,43 +272,43 @@
     "Title/H1": {
       "family": "Geist",
       "weight": 700,
-      "size": 32,
-      "lineHeight": 40,
-      "underline": false
-    },
-    "Prose/H2": {
-      "family": "Geist",
-      "weight": 600,
       "size": 24,
       "lineHeight": 32,
       "underline": false
     },
-    "Prose/H3": {
+    "Prose/H2": {
       "family": "Geist",
       "weight": 600,
       "size": 20,
       "lineHeight": 28,
       "underline": false
     },
+    "Prose/H3": {
+      "family": "Geist",
+      "weight": 600,
+      "size": 16,
+      "lineHeight": 26,
+      "underline": false
+    },
     "Prose/Body": {
       "family": "Geist",
       "weight": 400,
       "size": 16,
-      "lineHeight": 25.6,
+      "lineHeight": 26,
       "underline": false
     },
     "Prose/Body Italic": {
       "family": "Geist",
       "weight": 400,
       "size": 16,
-      "lineHeight": 25.6,
+      "lineHeight": 26,
       "underline": false
     },
     "Prose/Table Header": {
       "family": "Geist",
       "weight": 600,
       "size": 16,
-      "lineHeight": 25.6,
+      "lineHeight": 26,
       "underline": false
     },
     "Prose/Image Placeholder": {
@@ -321,7 +322,7 @@
       "family": "Geist Mono",
       "weight": 400,
       "size": 14,
-      "lineHeight": 22.4,
+      "lineHeight": 22,
       "underline": false
     },
     "Mono/UI": {
@@ -383,8 +384,8 @@
     "Prose/H4": {
       "family": "Geist",
       "weight": 600,
-      "size": 16,
-      "lineHeight": 24,
+      "size": 14,
+      "lineHeight": 20,
       "underline": false
     },
     "Prose/H5": {
@@ -440,7 +441,7 @@
       "family": "Geist",
       "weight": 400,
       "size": 16,
-      "lineHeight": 25.6,
+      "lineHeight": 26,
       "underline": true
     }
   }

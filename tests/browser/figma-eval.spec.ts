@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 
 /**
- * Grades the running app against the Figma export in tests/fixtures/figma-tokens.json,
+ * Grades the app against the Figma export and the review adjustments in figma-tokens.json,
  * one property at a time. Passes only at 100% (A+). Regenerate the fixture from the
  * Figma Foundations page whenever it changes; a failing row names the exact drift.
  */
@@ -103,7 +103,9 @@ test("the app matches the Figma design system, property for property", async ({ 
           const s = getComputedStyle(element);
           text[style] = { family: s.fontFamily, weight: s.fontWeight, size: s.fontSize, lineHeight: s.lineHeight, decoration: s.textDecorationLine };
         }
-        return { color, motion: motionOut, text };
+        // Table density depends on the available column, including when the note is inset.
+        const compact = document.querySelector(".prose")!.getBoundingClientRect().width < 37.5 * parseFloat(root.fontSize);
+        return { color, motion: motionOut, text, compact };
       },
       {
         colors: Object.values(figma.color).map(c => c.css),
@@ -133,8 +135,7 @@ test("the app matches the Figma design system, property for property", async ({ 
       for (const [style, selector] of Object.entries(TEXT_SELECTORS)) {
         // On a phone the table takes the Compact row density (Figma TableRow; graded in full by
         // figma-tables.spec.ts), so its header is UI/Small SemiBold rather than Prose/Table Header.
-        const narrow = (page.viewportSize()?.width ?? 1280) < 640 + 32;
-        const want = figma.text[style === "Prose/Table Header" && narrow ? "UI/Small SemiBold" : style], got = live.text[style];
+        const want = figma.text[style === "Prose/Table Header" && live.compact ? "UI/Small SemiBold" : style], got = live.text[style];
         const check = (property: string, expected: string, actual: string | undefined, pass: boolean) =>
           rows.push({ group: "type", name: style, property, expected, actual: actual ?? `(no ${selector})`, pass: !!got && pass });
         const family = got?.family.split(",")[0].replace(/"/g, "").trim();
@@ -144,7 +145,7 @@ test("the app matches the Figma design system, property for property", async ({ 
         check("family", want.family, family, !!face && face.startsWith("geist") && isMono === (want.family === "Geist Mono"));
         check("weight", String(want.weight), got?.weight, got?.weight === String(want.weight));
         check("size", `${want.size}px`, got?.size, got?.size === `${want.size}px`);
-        check("line-height", `${want.lineHeight}px`, got?.lineHeight, !!got && Math.abs(parseFloat(got.lineHeight) - want.lineHeight!) <= 0.5);
+        check("line-height", `${want.lineHeight}px`, got?.lineHeight, got?.lineHeight === `${want.lineHeight}px`);
         check("underline", String(want.underline), got ? String(got.decoration.includes("underline")) : undefined, !!got && got.decoration.includes("underline") === want.underline);
       }
     }
