@@ -92,7 +92,7 @@ export function ImageReviewMarks({ image, imageId, review, mode, pending, live }
         ? <button type="button" key={thread.id} {...appearance} disabled={mode !== "pan"}
             aria-label={`Open pin ${index + 1} comment${thread.resolved ? " (resolved)" : ""}`}
             onClick={event => review.openThread(thread.id, event.currentTarget.getBoundingClientRect())}>{label}</button>
-        : <span key={thread.id} {...appearance} aria-hidden="true">{label}</span>;
+        : <span key={thread.id} {...appearance} data-pin-thread={thread.id} aria-hidden="true">{label}</span>;
     })}
   </>;
 }

@@ -12,6 +12,7 @@ import { flushSync } from "react-dom";
 import { Check, MessageCircle, MessageSquarePlus, Minus, Plus, RotateCcw, Search, Send, SmilePlus, X } from "lucide-react";
 import dynamic from "next/dynamic";
 
+import { CommentRail } from "./CommentRail";
 import { ContentViewer, type ResponseChange } from "./ContentViewer";
 import { ToolbarButton, toolbarButtonClass } from "./ToolbarButton";
 import { SelectionActionButton } from "./SelectionActionButton";
@@ -118,6 +119,7 @@ export function CommentedViewer({
   const readVersion = useRef(0);
   const root = useRef<HTMLDivElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
+  const actions = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const currentSnapshot = snapshot?.rev === rev && snapshot.content === content ? snapshot : null;
   const threads = currentSnapshot?.comments ?? [];
@@ -519,7 +521,7 @@ export function CommentedViewer({
     if (next !== undefined) chooseAuto(next);
   }
 
-  function open(id: string, rect: { left: number; bottom: number }, pin: ReviewPinDraft | null = null) {
+  function open(id: string, rect: { left: number; bottom: number }, pin: ReviewPinDraft | null = null, fromLightbox = false) {
     emojiOpenRef.current = false;
     setEmojiOpen(false);
     rankAbort.current?.abort();
@@ -538,6 +540,7 @@ export function CommentedViewer({
       setShowEmojiPicker(false);
     });
     const sheet = dialog.current!;
+    sheet.toggleAttribute("data-reader-thread", id !== "list" && !pin && !fromLightbox);
     positionCommentSheet(sheet);
     if (!sheet.open) sheet.showModal();
     sheet.style.setProperty("--comment-x", `${rect.left}px`);
@@ -687,61 +690,64 @@ export function CommentedViewer({
           {error}
         </p>
       )}
-      <div
-        ref={root}
-        className="tap-select"
-        onMouseDownCapture={(e) => {
-          if ((e.target as HTMLElement).closest(TAP_IGNORE)) return;
-          if (!window.matchMedia("(pointer: coarse)").matches && e.detail >= 2) {
-            suppressDoubleClick.current = true;
-            e.preventDefault(); // The browser must not flash its native word selection.
-          }
-        }}
-        onDoubleClick={(e) => {
-          if ((e.target as HTMLElement).closest(TAP_IGNORE)) return;
-          if (!window.matchMedia("(pointer: coarse)").matches) {
-            e.preventDefault();
-            suppressDoubleClick.current = false;
-            void tapWord(e.clientX, e.clientY);
-          }
-        }}
-        onClick={(e) => {
-          if ((e.target as HTMLElement).closest(TAP_IGNORE)) { lastTouchTap.current = null; return; }
-          if (window.getSelection()?.toString()) { lastTouchTap.current = null; return; }
-          const mark = (e.target as HTMLElement).closest<HTMLElement>(
-            "[data-comments]",
-          );
-          if (mark) {
-            lastTouchTap.current = null;
-            open(mark.dataset.comments!.split(" ")[0], mark.getBoundingClientRect());
-            return;
-          }
-          if (!window.matchMedia("(pointer: coarse)").matches) return;
-          if ((e.target as HTMLElement).closest("a, button, input, textarea, select, [contenteditable], [role='button']")) {
-            lastTouchTap.current = null;
-            return;
-          }
-          const now = performance.now();
-          const previous = lastTouchTap.current;
-          const nearby = previous && now - previous.at <= 350 && now - previous.at >= 0 &&
-            Math.hypot(e.clientX - previous.x, e.clientY - previous.y) <= 25 &&
-            Math.abs(window.scrollX - previous.scrollX) <= 2 && Math.abs(window.scrollY - previous.scrollY) <= 2;
-          lastTouchTap.current = nearby ? null : { at: now, x: e.clientX, y: e.clientY, scrollX: window.scrollX, scrollY: window.scrollY };
-          if (nearby) { e.preventDefault(); void tapWord(e.clientX, e.clientY); }
-        }}
-      >
-        <ImageReviewContext.Provider value={{
-          stamp: reviewStamp,
-          busy: busy || reactionBusy,
-          ink: currentSnapshot?.image_review ?? [],
-          threads,
-          pendingPin: pinDraft,
-          draw: (stroke, stamp) => submit({ action: "draw", ...stroke }, stamp),
-          pin: (pin, rect) => open("new", rect, pin),
-          openThread: open,
-        }}>
-          <ContentViewer content={content} markdown={markdown} reactionBlocks={blocks} comments={threads} responses={visibleResponses} drafts={reactionDrafts} onReaction={changeReaction} onTextFocus={setReactionTextFocused} busy={!snapshot || snapshot.rev !== rev} />
-        </ImageReviewContext.Provider>
+      <div className="note-body">
+        <div
+          ref={root}
+          className="tap-select"
+          onMouseDownCapture={(e) => {
+            if ((e.target as HTMLElement).closest(TAP_IGNORE)) return;
+            if (!window.matchMedia("(pointer: coarse)").matches && e.detail >= 2) {
+              suppressDoubleClick.current = true;
+              e.preventDefault(); // The browser must not flash its native word selection.
+            }
+          }}
+          onDoubleClick={(e) => {
+            if ((e.target as HTMLElement).closest(TAP_IGNORE)) return;
+            if (!window.matchMedia("(pointer: coarse)").matches) {
+              e.preventDefault();
+              suppressDoubleClick.current = false;
+              void tapWord(e.clientX, e.clientY);
+            }
+          }}
+          onClick={(e) => {
+            if ((e.target as HTMLElement).closest(TAP_IGNORE)) { lastTouchTap.current = null; return; }
+            if (window.getSelection()?.toString()) { lastTouchTap.current = null; return; }
+            const mark = (e.target as HTMLElement).closest<HTMLElement>(
+              "[data-comments]",
+            );
+            if (mark) {
+              lastTouchTap.current = null;
+              open(mark.dataset.comments!.split(" ")[0], mark.getBoundingClientRect());
+              return;
+            }
+            if (!window.matchMedia("(pointer: coarse)").matches) return;
+            if ((e.target as HTMLElement).closest("a, button, input, textarea, select, [contenteditable], [role='button']")) {
+              lastTouchTap.current = null;
+              return;
+            }
+            const now = performance.now();
+            const previous = lastTouchTap.current;
+            const nearby = previous && now - previous.at <= 350 && now - previous.at >= 0 &&
+              Math.hypot(e.clientX - previous.x, e.clientY - previous.y) <= 25 &&
+              Math.abs(window.scrollX - previous.scrollX) <= 2 && Math.abs(window.scrollY - previous.scrollY) <= 2;
+            lastTouchTap.current = nearby ? null : { at: now, x: e.clientX, y: e.clientY, scrollX: window.scrollX, scrollY: window.scrollY };
+            if (nearby) { e.preventDefault(); void tapWord(e.clientX, e.clientY); }
+          }}
+        >
+          <ImageReviewContext.Provider value={{
+            stamp: reviewStamp,
+            busy: busy || reactionBusy,
+            ink: currentSnapshot?.image_review ?? [],
+            threads,
+            pendingPin: pinDraft,
+            draw: (stroke, stamp) => submit({ action: "draw", ...stroke }, stamp),
+            pin: (pin, rect) => open("new", rect, pin),
+            openThread: (id, rect) => open(id, rect, null, true),
+          }}>
+            <ContentViewer content={content} markdown={markdown} reactionBlocks={blocks} comments={threads} responses={visibleResponses} drafts={reactionDrafts} onReaction={changeReaction} onTextFocus={setReactionTextFocused} busy={!snapshot || snapshot.rev !== rev} />
+          </ImageReviewContext.Provider>
+        </div>
+        <CommentRail host={root} dialog={dialog} actions={actions} threads={threads} activeId={active} onOpen={open} />
       </div>
       {/* Saving is silent on screen (screen readers still hear it); only a failure shows. */}
       {blocks.length > 0 && (reactionError
@@ -751,6 +757,7 @@ export function CommentedViewer({
           </div>
         : <span role="status" className="sr-only">{reactionBusy || Object.keys(reactionDrafts).length ? "Saving choices…" : "Choices saved"}</span>)}
       {pending && !active && <span className="tap-pending" role="status" aria-label="Choosing quote" style={{ left: pending.x, top: pending.y }} />}
+      <div ref={actions} className="contents">
       {selection && !active && (() => {
         // Figma SelectionGroup / ReactBar (desktop) and SelectionBar (phones): slab is what is
         // chosen and the one thing to do with it, so the selection's actions are slab too.
@@ -821,6 +828,7 @@ export function CommentedViewer({
           {emojiOpen && error && <p className="emoji-reactor-error" role="alert" style={{ left: selection.x, top: below, maxWidth: 272 }}>{error}</p>}
         </>;
       })()}
+      </div>
       <dialog
         ref={dialog}
         className="comment-sheet"

@@ -72,23 +72,21 @@ export default async function CreatorFolder({ searchParams }: { searchParams: Pr
 
 function PasteId({ folder, tags }: { folder?: string; tags: string[] }) {
   return (
-    <div className="mx-auto flex w-full max-w-md flex-col gap-6">
-      <form method="post" action="/api/creator/session" className="flex items-center gap-3">
-        {folder && <input type="hidden" name="folder" value={folder} />}
-        {tags.map(tag => <input key={tag} type="hidden" name="tag" value={tag} />)}
-        <input
-          name="creator_id"
-          type="password"
-          autoComplete="off"
-          spellCheck={false}
-          required
-          aria-label="Creator id"
-          placeholder="Creator id"
-          className={`min-w-0 flex-1 ${textInputClass("mono")}`}
-        />
-        <button type="submit" className={primaryButtonClass("md")}>Open</button>
-      </form>
-    </div>
+    <form method="post" action="/api/creator/session" className="flex items-center gap-3">
+      {folder && <input type="hidden" name="folder" value={folder} />}
+      {tags.map(tag => <input key={tag} type="hidden" name="tag" value={tag} />)}
+      <input
+        name="creator_id"
+        type="password"
+        autoComplete="off"
+        spellCheck={false}
+        required
+        aria-label="Creator id"
+        placeholder="Creator id"
+        className={`min-w-0 flex-1 ${textInputClass("mono")}`}
+      />
+      <button type="submit" className={primaryButtonClass("md")}>Open</button>
+    </form>
   );
 }
 

@@ -24,7 +24,7 @@ export function HomeIdle({
   folders,
 }: HomeIdleProps) {
   return (
-    <div className="mx-auto flex w-full max-w-md flex-col gap-8">
+    <div className="flex flex-col gap-8">
       <PreviewTag className="self-end" />
       <div className="flex flex-col items-center gap-4 text-center">
         <div className="space-y-2">

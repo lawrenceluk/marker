@@ -161,7 +161,7 @@ test("external revisions nudge without replacing text; drafts defer it and own w
   await activate(page.locator("mark"), touch);
   await page.getByLabel("Reply as You").fill("My own reply");
   await activate(page.getByRole("button", { name: "Send reply", exact: true }), touch);
-  await expect(page.getByText("My own reply", { exact: true })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Comment thread" }).getByText("My own reply", { exact: true })).toBeVisible();
   await activate(page.getByRole("button", { name: "Close", exact: true }), touch);
   await checkRevision(page);
   await expect(updated).toHaveCount(0);
@@ -200,14 +200,14 @@ test("the update pill is pinned at the top while scrolled, clear of the toolbar,
   expect(await updated.evaluate(el => getComputedStyle(el).fontSize)).toBe("14px");
   expect(top.height).toBeGreaterThanOrEqual(32);
 
-  // Scrolled to the bottom, it stays pinned near the top of the viewport and centered.
+  // Scrolled to the bottom, it stays pinned near the top and centered on the reading column.
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(500);
-  const viewport = page.viewportSize()!;
+  const column = (await page.locator(".prose").boundingBox())!;
   const pinned = (await updated.boundingBox())!;
   expect(pinned.y).toBeGreaterThanOrEqual(0);
   expect(pinned.y).toBeLessThanOrEqual(16);
-  expect(Math.abs(pinned.x + pinned.width / 2 - viewport.width / 2)).toBeLessThan(2);
+  expect(Math.abs(pinned.x + pinned.width / 2 - (column.x + column.width / 2))).toBeLessThan(2);
   await page.screenshot({ animations: "disabled", path: `test-results/nudge-sticky-${info.project.name}.png` });
 
   // It only covers its own box: text beside it is still the hit target, and scrolling still works.

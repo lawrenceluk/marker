@@ -420,6 +420,16 @@ test("original preview wireframe uses the local bundle and keeps URL-keyed marks
   await expect(inline).toHaveJSProperty("currentSrc", bundled.href);
   await expectStrokeOnEdit(opener.locator(".image-review-ink path").last(), inline);
   await expectPinOnEdit(opener.locator(".image-review-pin"), await bounds(inline), "legacy URL inline");
+  if (info.project.name === "chromium") {
+    const preview = page.locator(".rail-card").filter({ hasText: PIN_TEXT });
+    const point = await bounds(opener.locator(".image-review-pin"));
+    await expect.poll(async () => (await bounds(preview)).y).toBeCloseTo(point.y + point.height / 2, 0);
+    await preview.click();
+    const thread = page.getByRole("dialog", { name: "Comment thread" });
+    await expect(thread).toContainText(PIN_TEXT);
+    expect((await bounds(thread)).x).toBeGreaterThan((await bounds(inline)).x + (await bounds(inline)).width);
+    await page.keyboard.press("Escape");
+  }
   await opener.screenshot({ path: info.outputPath("legacy-wireframe-inline.png") });
   if (info.project.name === "iphone-webkit") await opener.tap();
   else await opener.click();
@@ -432,6 +442,7 @@ test("original preview wireframe uses the local bundle and keeps URL-keyed marks
   if (info.project.name === "iphone-webkit") await pin.tap();
   else await pin.click();
   await expect(page.getByRole("dialog", { name: "Comment thread" }).getByText(PIN_TEXT, { exact: true })).toBeVisible();
+  await expect(page.locator(".comment-sheet")).not.toHaveAttribute("data-reader-thread");
   expect(blockedRequests).toEqual([]);
 
   const reopened = await reviewSnapshot(request, key);

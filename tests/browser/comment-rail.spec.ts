@@ -1,0 +1,135 @@
+import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
+
+const content = `First point and second point. Select these words to add a comment.
+
+Third point with a **formatted** phrase.
+
+| Name | Very wide code |
+| --- | --- |
+| First row | ${"abcdefgh".repeat(24)} |
+
+\`\`\`
+${"abcdefgh".repeat(32)}
+\`\`\``;
+
+async function openNote(page: Page, request: APIRequestContext) {
+  const key = `rail-${crypto.randomUUID()}`;
+  const note = await request.post("/api/content", { data: { key, content } });
+  const operations = ["First point", "second point", "Third point with a **formatted** phrase"].map((quote, index) => ({
+    action: "create", start: content.indexOf(quote), end: content.indexOf(quote) + quote.length,
+    text: index ? `Comment ${index + 1}` : "A longer question. ".repeat(25).trim(),
+  }));
+  const response = await request.post("/api/comments", { data: { key, if_rev: (await note.json()).rev, operations } });
+  await expect(response).toBeOK();
+  const { rev, comments } = await response.json();
+  const replies = ["First reply", "Second reply"].map(text => ({ action: "reply", id: comments[0].id, text }));
+  await expect(await request.post("/api/comments", { data: { key, if_rev: rev, operations: replies } })).toBeOK();
+  await page.goto(`/?key=${key}&persist=1`);
+  await expect(page.locator("mark").first()).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+}
+
+async function box(locator: Locator) {
+  const bounds = await locator.boundingBox();
+  expect(bounds).not.toBeNull();
+  return bounds!;
+}
+
+async function expectSeparated(page: Page, extra: string) {
+  await expect.poll(() => page.locator(`.rail-card:visible, ${extra}`).evaluateAll(elements => {
+    const rects = elements.map(el => el.getBoundingClientRect()).sort((a, b) => a.top - b.top);
+    return rects.slice(1).every((r, i) => r.top >= rects[i].bottom + 15.5);
+  })).toBe(true);
+}
+
+test("the reader, editor, Home and folder share one measure across the rail breakpoint", async ({ page, request }, info) => {
+  const mobile = info.project.name === "iphone-webkit";
+  await openNote(page, request);
+  const widths = mobile ? [430] : [768, 1024, 1119, 1120, 1280, 1920, 1440];
+  for (const width of widths) {
+    await page.setViewportSize({ width, height: mobile ? 932 : 900 });
+    const prose = await box(page.locator(".prose"));
+    expect(prose.width).toBe(Math.min(width - 32, 600));
+    expect(prose.x).toBeCloseTo(width < 1120 ? (width - prose.width) / 2 : Math.min(96, width / 15), 0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    const rail = page.locator(".comment-rail");
+    if (width < 1120) await expect(rail).toBeHidden();
+    else {
+      await expect(rail).toBeVisible();
+      const bounds = await box(rail);
+      expect(bounds.width).toBe(320);
+      expect(bounds.x - prose.x - prose.width).toBeCloseTo(72, 0);
+    }
+  }
+  const { x, width } = await box(page.locator(".prose"));
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  const textarea = page.getByLabel("Note content");
+  await expect(textarea).toBeFocused();
+  expect(await box(textarea)).toMatchObject({ x, width });
+  await page.goto("/");
+  expect(await box(page.getByLabel("Secret key"))).toMatchObject({ x, width });
+  await page.goto("/c");
+  expect(await box(page.locator("main"))).toMatchObject({ x, width });
+});
+
+test("a pushed preview opens in place and a growing thread clears the neighboring cards", async ({ page, request }, info) => {
+  test.skip(info.project.name !== "chromium", "Wide reader");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.setViewportSize({ width: 1120, height: 900 });
+  await openNote(page, request);
+  const cards = page.locator(".rail-card");
+  await expect(cards).toHaveCount(3);
+  await expect(cards.first()).toContainText("1 more");
+  await expect(cards.first()).not.toContainText("Second reply");
+  expect((await box(cards.first().locator(".comment-text").first())).height).toBe(80);
+  const first = await box(cards.first()), second = await box(cards.nth(1));
+  expect(first.y).toBeCloseTo((await box(page.locator("mark").first())).y, 0);
+  expect(second.y).toBeCloseTo(first.y + first.height + 16, 0);
+  const sheet = page.getByRole("dialog", { name: "Comment thread" });
+  await cards.nth(1).press("Enter");
+  await expect(sheet).toContainText("Comment 2");
+  await expect.poll(async () => (await box(sheet)).y).toBeCloseTo(second.y, 0);
+  expect((await box(sheet)).x).toBeGreaterThan((await box(page.locator(".prose"))).x + 600);
+  await page.getByLabel("Reply as You").fill("A sufficiently long reply. ".repeat(24));
+  await sheet.getByRole("button", { name: "Send reply" }).click();
+  await expect(sheet).toContainText("A sufficiently long reply.");
+  await expectSeparated(page, ".comment-sheet[open]");
+  await page.keyboard.press("Escape");
+  await expect(cards.nth(1)).toBeFocused();
+  await page.locator("mark").first().click();
+  await expect(sheet).toContainText("Second reply");
+  await page.setViewportSize({ width: 1119, height: 800 });
+  await expect(page.locator(".comment-rail")).toBeHidden();
+  await expect(sheet).toHaveCSS("width", "328px");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expectSeparated(page, ".comment-sheet[open]");
+  await sheet.getByRole("button", { name: "Resolve thread" }).click();
+  await expect(cards).toHaveCount(2);
+  await page.keyboard.press("Escape");
+  await expect.poll(async () => (await box(cards.first())).y).toBeCloseTo(first.y, 0);
+});
+
+test("the widest selection, emoji picker and composer reserve space beside the quote", async ({ page, request }, info) => {
+  test.skip(info.project.name !== "chromium", "Desktop double click");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openNote(page, request);
+  const card = page.locator(".rail-card").first();
+  const rest = await box(card);
+  await page.locator(".prose span").filter({ hasText: "Select these words" }).dblclick();
+  const group = page.locator(".selection-group");
+  await expect(group.getByRole("button", { name: "Smaller selection" })).toBeVisible();
+  expect((await box(group)).width).toBe(209);
+  await expectSeparated(page, ".selection-group");
+  await group.getByRole("button", { name: "React to selection" }).click();
+  await group.getByRole("button", { name: "Search emoji" }).click();
+  await expect(page.locator(".emoji-picker-panel")).toBeVisible();
+  await expectSeparated(page, ".emoji-picker-panel");
+  await page.mouse.click(10, 10);
+  await expect.poll(async () => (await box(card)).y).toBeCloseTo(rest.y, 0);
+  await page.locator(".prose span").filter({ hasText: "Select these words" }).dblclick();
+  await group.getByRole("button", { name: "Comment on selection" }).click();
+  await expect(page.getByLabel("Comment as You")).toBeFocused();
+  await expectSeparated(page, ".comment-sheet[open]");
+  await page.keyboard.press("Escape");
+  await expect.poll(async () => (await box(card)).y).toBeCloseTo(rest.y, 0);
+});

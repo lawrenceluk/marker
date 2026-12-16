@@ -35,8 +35,10 @@
   --lightbox: rgb(30 27 24 / 0.94); /* behind the lightbox image */
 
   /* The same measure and page inset apply to the reader, editor, Home and folders. */
-  --measure: 46rem;
+  --measure: 37.5rem;
   --page-inset: 1rem;
+  --column-width: min(var(--measure), 100% - 2 * var(--page-inset));
+  --column-center: 50%;
   --prose-line: 1.6;
 
   /* Motion (Figma "Foundations / Motion"). */
@@ -137,12 +139,67 @@ body {
 }
 
 .note-shell {
-  width: min(var(--measure), 100% - 2 * var(--page-inset));
+  width: var(--column-width);
   margin-inline: auto;
   overflow-wrap: break-word;
 }
 
 main.note-shell { padding-block: 3rem; }
+
+.comment-rail { display: none; }
+
+/* Keep the reading edge fixed whether a note has zero threads or a hundred. */
+@media screen and (min-width: 1120px) {
+  :root {
+    --column-start: clamp(2.5rem, 6.667vw, 6rem);
+    --rail-gap: 72px;
+    --rail-width: 320px;
+    --rail-start: calc(var(--column-start) + var(--column-width) + var(--rail-gap));
+    --column-width: min(var(--measure), 100vw - var(--column-start) - var(--rail-gap) - var(--rail-width) - 48px);
+    --column-center: calc(var(--column-start) + var(--column-width) / 2);
+  }
+
+  .note-shell { margin-inline: var(--column-start) 0; }
+  .note-body {
+    display: grid;
+    grid-template-columns: 100% var(--rail-width);
+    column-gap: var(--rail-gap);
+    align-items: start;
+  }
+  .tap-select { min-width: 0; }
+  .comment-rail { display: block; position: relative; }
+  .comment-sheet[data-reader-thread] {
+    /* Line up the text inside the dialog with the preview it replaces. */
+    left: calc(var(--rail-start) - 17px);
+    top: var(--rail-y, var(--comment-y));
+    width: calc(var(--rail-width) + 34px);
+  }
+}
+
+.rail-card {
+  position: absolute;
+  inset-inline: 0;
+  visibility: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--hairline);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--duration-quick) var(--ease-out);
+}
+
+.rail-card:is(:hover, :focus-visible) { border-top-color: var(--rule-ink); }
+.rail-card:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 4px; }
+.rail-message .comment-author { display: block; }
+.rail-message .comment-text {
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.rail-more { font-family: var(--font-mono); font-size: var(--text-xs); line-height: 18px; color: var(--muted); }
 
 /* Metadata is separate from prose so YAML cannot become a Markdown heading. */
 .metadata-content pre { font-size: inherit; white-space: pre-wrap; margin-top: 0.5rem; }
@@ -334,7 +391,7 @@ main.note-shell { padding-block: 3rem; }
  * Tables (docs/typography.md, "Tables"; Figma TableRow and TableRecord). Rules, not boxes: a 1px
  * ink rule on top, a hairline under every row, no vertical rules, no header fill. Cells are
  * top-aligned and columns are separated by a gap. The .prose-table wrapper is the container: on
- * a column narrower than 640px the grid takes the phone density, a prose table (app/lib/
+ * a column narrower than the full measure the grid takes the phone density, a prose table (app/lib/
  * tableShape.ts) stacks into records, and a grid that still doesn't fit scrolls sideways, out to
  * the screen edge, fading at the edge while there is more to see.
  */
@@ -368,8 +425,8 @@ main.note-shell { padding-block: 3rem; }
  */
 .prose :is(th, td) a { overflow-wrap: break-word; hyphens: manual; }
 
-@media (max-width: 767px) {
-  .prose-table[data-shape="grid"] { margin-right: -16px; padding-right: 16px; }
+@media (width < 39.5rem) {
+  .prose-table[data-shape="grid"] { margin-right: calc(-1 * var(--page-inset)); padding-right: var(--page-inset); }
 }
 
 @supports (animation-timeline: scroll()) {
@@ -381,7 +438,7 @@ main.note-shell { padding-block: 3rem; }
   @keyframes table-edge { from, 95% { --table-edge: 32px; } to { --table-edge: 0px; } }
 }
 
-@container prose-table (width < 640px) {
+@container prose-table (width < 37.5rem) {
   .prose :is(th, td) { padding: 8px 12px 8px 0; font-size: var(--text-sm); line-height: 20px; }
   .prose td { line-height: 22.75px; }
 
@@ -637,7 +694,7 @@ a.byline-folder:hover { text-decoration-thickness: 2px; }
 .note-toolbar > .preview-tag + :last-child { margin-left: 0; }
 
 /* Minimal toast when another tab overwrote the session cookie. */
-.note-toast { position: fixed; z-index: 60; left: 50%; bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); display: flex; align-items: center; gap: 12px; max-width: min(24rem, calc(100vw - 2rem)); padding: 10px 12px 10px 14px; border-radius: 0; border: 1px solid var(--ink); background: var(--background); box-shadow: none; font-size: var(--text-sm); }
+.note-toast { position: fixed; z-index: 60; left: var(--column-center); bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); display: flex; align-items: center; gap: 12px; max-width: min(24rem, calc(100vw - 2rem)); padding: 10px 12px 10px 14px; border-radius: 0; border: 1px solid var(--rule-ink); background: var(--background); box-shadow: none; font-size: var(--text-sm); }
 .note-toast-message { margin: 0; flex: 1; }
 .note-toast-pill { flex: none; display: inline-flex; align-items: center; justify-content: center; height: 2rem; padding: 0 14px; border: 1px solid var(--hairline); border-radius: 999px; background: var(--slab); color: var(--on-slab); font-size: var(--text-sm); cursor: pointer; }
 .note-toast-pill:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }

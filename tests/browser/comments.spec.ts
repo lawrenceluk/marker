@@ -122,7 +122,7 @@ test("select → icon → type → send, then agent edit/resolve and focused rep
   const reply = page.getByLabel("Reply as You");
   await expect(reply).toBeFocused();
   await expect(page.locator(".comment-quote")).toHaveText("Try a little text");
-  await expect(page.getByText("Agent", { exact: true })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Comment thread" }).getByText("Agent", { exact: true })).toBeVisible();
   await page.keyboard.type("Thanks");
   // Mobile Return and desktop Shift+Enter make newlines; desktop Cmd+Enter sends.
   await page.keyboard.press(touch ? "Enter" : "Shift+Enter");
@@ -132,7 +132,7 @@ test("select → icon → type → send, then agent edit/resolve and focused rep
     await activate(page.getByRole("button", { name: "Send reply" }), true);
   else await page.keyboard.press("Meta+Enter");
   await expect(
-    page.getByText("Thanks\nLooks good.", { exact: true }),
+    page.getByRole("dialog", { name: "Comment thread" }).getByText("Thanks\nLooks good.", { exact: true }),
   ).toBeVisible();
   await activate(
     page.getByRole("button", { name: "Reopen thread", exact: true }),
@@ -176,7 +176,7 @@ test("automatic highlights, compact focused thread, dark mode and no comments in
   await activate(page.getByRole("button", { name: "Send reply" }), touch);
   await expect(page.getByLabel("Reply as You")).toHaveValue("");
   await expect(
-    page.getByText("Browser test reply", { exact: true }).last(),
+    page.getByRole("dialog", { name: "Comment thread" }).getByText("Browser test reply", { exact: true }).last(),
   ).toBeVisible();
   await page.screenshot({
     animations: "disabled",
@@ -280,5 +280,5 @@ test("comment on a partial selection inside a multi-line block quote survives re
   const marks = page.locator(".prose blockquote mark");
   await expect(marks).toHaveText(["quoted line", "", "and the"]);
   await activate(marks.first(), touch);
-  await expect(page.getByText("Quote comment", { exact: true })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Comment thread" }).getByText("Quote comment", { exact: true })).toBeVisible();
 });
