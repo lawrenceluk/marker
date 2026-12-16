@@ -542,8 +542,12 @@ test("mobile pin composer stays usable within the keyboard-reduced visual viewpo
     try {
       await expect.poll(async () => {
         current = await pinComposerGeometry(sheet);
-        return current;
-      }, { message: step }).toMatchObject({ input: { inside: true, hit: true }, send: { inside: true, hit: true } });
+        // On rotation WebKit can expose portrait metrics a frame before the
+        // resize handler moves the sheet. Its old controls still pass hit tests.
+        return { ...current, bottomGap: current.viewport.bottom - current.sheetBottom };
+      }, { message: step }).toMatchObject({
+        bottomGap: expect.closeTo(0, 0), input: { inside: true, hit: true }, send: { inside: true, hit: true },
+      });
     } finally {
       await info.attach(step, { contentType: "application/json", body: JSON.stringify(current, null, 2) });
     }
