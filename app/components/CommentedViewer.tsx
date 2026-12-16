@@ -90,6 +90,7 @@ export function CommentedViewer({
 }) {
   const { noteFetch } = useNoteSession();
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
+  const [settledRev, setSettledRev] = useState<number>();
   const [selection, setSelection] = useState<Selection | null>(null);
   const selectionStart = selection?.start;
   const selectionEnd = selection?.end;
@@ -153,6 +154,8 @@ export function CommentedViewer({
       } catch (e) {
         if (!signal?.aborted && version === readVersion.current)
           setError((e as Error).message);
+      } finally {
+        if (!signal?.aborted && version === readVersion.current) setSettledRev(rev);
       }
     },
     [rev, onRevision, noteFetch],
@@ -752,7 +755,8 @@ export function CommentedViewer({
             <ContentViewer content={content} markdown={markdown} reactionBlocks={blocks} comments={threads} responses={visibleResponses} drafts={reactionDrafts} onReaction={changeReaction} onTextFocus={setReactionTextFocused} busy={!snapshot || snapshot.rev !== rev} />
           </ImageReviewContext.Provider>
         </div>
-        <CommentRail host={root} dialog={dialog} actions={actions} threads={threads} activeId={active} onOpen={open} />
+        <CommentRail host={root} dialog={dialog} actions={actions} threads={threads}
+          pending={!currentSnapshot && settledRev !== rev} activeId={active} onOpen={open} />
         <ScrollActions />
       </div>
       {/* Saving is silent on screen (screen readers still hear it); only a failure shows. */}

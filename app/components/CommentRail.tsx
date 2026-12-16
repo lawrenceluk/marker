@@ -10,6 +10,7 @@ type Props = {
   dialog: RefObject<HTMLDialogElement | null>;
   actions: RefObject<HTMLElement | null>;
   threads: LocatedThread[];
+  pending: boolean;
   activeId: string | null;
   onOpen: (id: string, rect: DOMRect) => void;
 };
@@ -29,11 +30,14 @@ function anchorTops(host: HTMLElement, origin: number) {
   return tops;
 }
 
-export function CommentRail({ host, dialog, actions, threads, activeId, onOpen }: Props) {
+export function CommentRail({ host, dialog, actions, threads, pending, activeId, onOpen }: Props) {
   const rail = useRef<HTMLElement>(null);
   const opener = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
+    // A revision change removes stale cards immediately. Keep the previous
+    // height until the new request settles so a long rail doesn't snap to zero.
+    if (pending) return;
     const column = host.current!, sheet = dialog.current!, controls = actions.current!, aside = rail.current!;
     const cards = Array.from(aside.querySelectorAll("button"));
 
@@ -103,7 +107,7 @@ export function CommentRail({ host, dialog, actions, threads, activeId, onOpen }
       window.visualViewport?.removeEventListener("resize", place);
       window.visualViewport?.removeEventListener("scroll", place);
     };
-  }, [host, dialog, actions, threads, activeId]);
+  }, [host, dialog, actions, threads, activeId, pending]);
 
   return <aside ref={rail} className="comment-rail" aria-label="Open comments">
     {threads.map(thread => !thread.resolved && thread.location.state === "attached" && (

@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
+import { checkRevision, pauseNextRequest } from "../helpers/api-url";
 
 const content = `First point and second point. Select these words to add a comment.
 
@@ -145,7 +146,8 @@ test("a dense rail scrolls to the last card and holds its place behind a modal t
   const operations = Array.from({ length: 10 }, (_, index) => ({
     action: "create", start: 0, end: 3, text: `Question ${index + 1}. ${"Text wrapping over four lines. ".repeat(6)}`,
   }));
-  await expect(await request.post("/api/comments", { data: { key, if_rev: (await note.json()).rev, operations } })).toBeOK();
+  const created = await request.post("/api/comments", { data: { key, if_rev: (await note.json()).rev, operations } });
+  await expect(created).toBeOK();
   await page.goto(`/?key=${key}&persist=1`);
   const cards = page.locator(".rail-card:visible");
   await expect(cards).toHaveCount(10);
@@ -167,6 +169,22 @@ test("a dense rail scrolls to the last card and holds its place behind a modal t
   await page.keyboard.press("Escape");
   await expect.poll(position).toEqual(rest);
   await expect(cards.last()).toBeFocused();
+
+  const { rev, comments } = await created.json();
+  await expect(await request.post("/api/comments", { data: {
+    key, if_rev: rev, operations: [{ action: "reply", id: comments.at(-1).id, text: "Remote reply" }],
+  } })).toBeOK();
+  await checkRevision(page);
+  const release = await pauseNextRequest(page, "/api/comments");
+  await page.getByRole("button", { name: "Note updated · Refresh" }).click();
+  try {
+    await expect(cards).toHaveCount(0); // Never expose stale threads on new text.
+    expect(await position()).toEqual(rest);
+  } finally {
+    release();
+  }
+  await expect(cards.last()).toContainText("Remote reply");
+  expect((await position())[0]).toBe(rest[0]);
 });
 
 test("the widest selection, emoji picker and composer reserve space beside the quote", async ({ page, request }, info) => {

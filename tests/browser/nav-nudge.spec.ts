@@ -1,5 +1,5 @@
 import { test, expect, type Locator } from "@playwright/test";
-import { apiPath, checkRevision } from "../helpers/api-url";
+import { checkRevision, pauseNextRequest } from "../helpers/api-url";
 
 async function activate(locator: Locator, touch: boolean) {
   if (touch) await locator.tap(); else await locator.click();
@@ -149,12 +149,7 @@ test("external revisions nudge without replacing text; drafts defer it and own w
     await page.screenshot({ animations: "disabled", path: `test-results/nudge-${info.project.name}-${colorScheme}.png` });
   }
   // A refresh must not open a window where the incoming result discards a new draft.
-  let release!: () => void;
-  const wait = new Promise<void>(resolve => { release = resolve; });
-  await page.route(url => apiPath(url.href, "/api/content"), async route => {
-    await wait;
-    await route.continue();
-  }, { times: 1 });
+  const release = await pauseNextRequest(page, "/api/content");
   const edit = page.getByRole("button", { name: "Edit", exact: true });
   await activate(updated, touch);
   try {
