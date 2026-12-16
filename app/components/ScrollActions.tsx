@@ -52,10 +52,14 @@ export function ScrollActions() {
     measure();
     const sizes = new ResizeObserver(measure);
     for (const element of [controls, reader, rail, document.body]) sizes.observe(element);
+    // Closing a thread can restore a card under an arrow without resizing the rail.
+    const previews = new MutationObserver(measure);
+    previews.observe(rail, { subtree: true, childList: true, attributeFilter: ["style"] });
     window.addEventListener("scroll", handleScroll, { passive: true });
     window.addEventListener("resize", measure);
     return () => {
       sizes.disconnect();
+      previews.disconnect();
       window.removeEventListener("scroll", handleScroll);
       window.removeEventListener("resize", measure);
       clearTimeout(settle);

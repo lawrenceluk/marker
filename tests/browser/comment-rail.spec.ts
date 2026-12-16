@@ -193,6 +193,30 @@ test("a dense rail scrolls to the last card and holds its place behind a modal t
   expect((await position())[0]).toBe(rest[0]);
 });
 
+test("scroll arrows yield to a restored preview after a resize", async ({ page, request }, info) => {
+  test.skip(info.project.name !== "chromium", "Wide reader");
+  await page.setViewportSize({ width: 1280, height: 650 });
+  const key = `arrows-${crypto.randomUUID()}`;
+  const content = "Paragraph.\n\n".repeat(11) + "Target.\n\n" + "More text.\n\n".repeat(12);
+  const note = await request.post("/api/content", { data: { key, content } });
+  const start = content.indexOf("Target");
+  await expect(await request.post("/api/comments", { data: {
+    key, if_rev: (await note.json()).rev, operations: [{ action: "create", start, end: start + 6, text: "One comment" }],
+  } })).toBeOK();
+  await page.goto(`/?key=${key}&persist=1`);
+  const card = page.locator(".rail-card");
+  await card.click();
+  await page.setViewportSize({ width: 1120, height: 650 });
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(card).toBeVisible();
+  const arrows = page.locator(".scroll-actions");
+  const a = await box(arrows), b = await box(card);
+  expect(a.x).toBeLessThan(b.x + b.width);
+  expect(a.y + a.height).toBeGreaterThan(b.y);
+  expect(a.y).toBeLessThan(b.y + b.height);
+  await expect(arrows).toHaveAttribute("inert", "");
+});
+
 test("the widest selection, emoji picker and composer reserve space beside the quote", async ({ page, request }, info) => {
   test.skip(info.project.name !== "chromium", "Desktop double click");
   await page.setViewportSize({ width: 1440, height: 900 });
