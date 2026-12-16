@@ -57,6 +57,10 @@ test("five actions fit one row; share and more preserve note actions", async ({ 
   const menu = (await more.boundingBox())!;
   expect(menu.x).toBeGreaterThanOrEqual(8);
   expect(menu.x + menu.width).toBeLessThanOrEqual(page.viewportSize()!.width - 8);
+  const originalSize = page.viewportSize()!;
+  await page.setViewportSize({ width: 320, height: 600 });
+  await expect.poll(async () => (await more.boundingBox())!.x + menu.width).toBeLessThanOrEqual(312);
+  await page.setViewportSize(originalSize);
   await expect(more.getByRole("button")).toHaveText(["Open another note", "Copy text", "Duplicate note", "Change key", "Delete note"]);
   for (const name of ["Open another note", "Copy text", "Duplicate note", "Change key", "Delete note"])
     await expect(more.getByRole("button", { name, exact: true }).locator("svg")).toHaveCount(1);

@@ -566,11 +566,10 @@ body:has(.selection-group, .selection-bar, .comment-sheet[open]) .scroll-actions
 }
 @media (hover: none) { .comment-icon > span[aria-hidden="true"], .comment-selection > span[aria-hidden="true"], .emoji-selection > span[aria-hidden="true"] { display: none; } }
 
-/* 64px including the hairline, as in Figma, where the stroke sits inside the bar. */
 /* A 20px glyph sits 14px inside its 48px target. Align the glyph with the prose. */
 .note-toolbar { display: flex; align-items: center; min-height: 3rem; margin: 0 -0.875rem 1rem; }
 .note-toolbar > :last-child:not(:first-child) { margin-left: auto; }
-.toolbar-menu { position: fixed; inset: auto; margin: 0; width: 224px; max-width: calc(100vw - 16px); padding: 8px 0; border: 1px solid var(--rule-ink); border-radius: 0; color: var(--foreground); background: var(--background); }
+.toolbar-menu { position: fixed; inset: auto; margin: 0; width: 224px; max-width: calc(100vw - 16px); max-height: calc(100dvh - 16px); overflow-y: auto; padding: 8px 0; border: 1px solid var(--rule-ink); border-radius: 0; color: var(--foreground); background: var(--background); }
 .toolbar-menu-item { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 40px; padding: 0 16px; border-radius: 0; font-size: var(--text-sm); line-height: var(--text-sm--line-height); text-align: left; color: var(--foreground); }
 .toolbar-menu-item > svg { flex: none; width: 16px; height: 16px; color: var(--muted); transition: color var(--duration-quick) var(--ease-out); }
 .toolbar-menu-item[data-armed] { color: var(--danger); }
