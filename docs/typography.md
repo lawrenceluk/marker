@@ -62,38 +62,27 @@ Paragraphs are ¾ of a line apart. Allow 1½ lines above a section, one above a 
 
 Links use `--foreground` with a 1px underline at a fixed 0.2em offset. On hover the underline grows down to 2px without moving the text.
 
-## Colour tokens used by text
+## Paper and ink
 
-The palette is paper and ink (Figma "Foundations / Color"). Full list in
-`app/globals.css`; the ones text sits on or uses:
+Linen is the default paper for the reader, editor, Home, folders and embed documents. [Compare Cream with Linen](reading-review/linen-cream-callout.png) on the same synthetic note and see the new menu and toast in both modes. To use the original Cream paper, ink and comment marks, change `data-paper="linen"` to `data-paper="cream"` on the root element in `app/layout.tsx`.
 
-| Token | Light | Dark | Contrast on paper (light / dark) |
+| Role | CSS token | Light | Dark |
 | --- | --- | --- | --- |
-| `--background` (paper) | #f3eee4 | #1e1b18 | |
-| `--foreground` (ink) | #2a2520 | #ede6da | 13.1 / 13.8 |
-| `--muted` | #6b6256 | #a89e8f | 5.2 / 6.5 |
-| `--accent-new` | #b04410 | #f0894a | 4.9 / 6.8 |
-| `--danger` | #b91c1c (red-700) | #f87171 (red-400) | 5.6 / 6.2 |
-| `--danger-surface` | 8% `--danger` on paper | 8% `--danger` on paper | |
-| `--code-background` / `--code-foreground` | 6% ink / ink | 7% ink / ink | 11.8 / 11.7 |
-| `--slab` / `--on-slab` / `--on-slab-muted` | #1f2a37 / #fbf8f2 / #c9c2b5 | #2e4258 / #f3eee4 / #c9c2b5 | 13.7 / 8.9 on the slab |
+| Page | `--background` | #FAF8F5 | #1E1C1B |
+| Filled UI | `--surface` | #F3EEE4 | #302821 |
+| Ink | `--foreground` | #302925 | #F1EBE5 |
+| Secondary ink | `--muted` | #665C55 | #BDB0A5 |
+| Comment highlight | `--anchor-highlight` | #F5D9BC | #5B412E |
+| Comment underline | `--anchor-rule` | #A85E29 | #E4AA71 |
+| New or unread | `--accent-new` | #B04410 | #F0894A |
+| Error or destructive action | `--danger` | #B91C1C | #F87171 |
+| Primary action | `--slab` / `--on-slab` | #1F2A37 / #FBF8F2 | #2E4258 / #F3EEE4 |
 
-`--accent-new` means "new or unread" and nothing else: not links, not
-selection, not decoration. `--danger` is for errors, the armed second tap of
-a destructive action, and one exception: the "preview" tag (Figma Tag
-Kind=Preview), which marks a Vercel preview deployment whose notes are
-separate from production. Both stay above 4.5:1 on paper.
+Use `var(--surface)` or `bg-surface` wherever a control or panel needs a fill. This includes the rail and comment sheets, toolbars, menus, toasts, tooltips, the emoji picker, chips, secondary buttons, code blocks and image and embed controls. The surface keeps the original Cream in light mode. In dark mode its warmer brown lifts the controls off the page. The hover state adds a translucent layer of ink. A heavier outline and semibold label distinguish selected options and tags without changing the fill.
 
-## Slab vs paper
+Slab still marks primary actions such as Save, selected text, active switches and drawing tools, and the comment count. A checked task uses ink with a contrasting tick. Reserve the orange accent for new or unread activity. Red identifies errors, destructive actions and the preview tag that distinguishes an isolated preview deployment from production.
 
-Slab is what is chosen right now, and the one thing to do with it (Figma
-Foundations, "Slab vs paper"). Chosen: a selected tag, a switch that is on,
-selected note text. Primary: one per context, such as Save in the editor,
-Open on a folder, and the actions on the current selection, which are the
-only next step. Everything else is paper: the page, the header and its icons,
-menus, popovers, sheets, tooltips, Cancel and secondary buttons. For a new
-element, ask whether it is the chosen thing or the one thing to do with it;
-if not, it is paper.
+`tests/browser/tokens.spec.ts` checks the rendered colours in both schemes. Ink contrast on the page is 13.48∶1 in light mode and 14.35∶1 in dark mode. It reaches 12.36∶1 and 12.24∶1 on the surface, and 10.57∶1 and 7.92∶1 on the highlight. Secondary ink, new activity and error text meet 4.5∶1 on both page and surface. The comment underline meets 3∶1 against the highlight.
 
 ## Labels
 
@@ -130,4 +119,4 @@ Scroll arrows fade while the page moves wherever the controls could cover conten
 
 `tests/browser/figma-eval.spec.ts` grades the running app against `tests/fixtures/figma-tokens.json`. It checks light and dark colours composited over paper, motion values and each prose style’s size, exact line height, weight, family and underline. `figma-surfaces.spec.ts` checks the toolbar and other controls. Both require 100% and attach the graded table to the report.
 
-The December 2026 reading review changes H1–H4, the prose and code lines, and the toolbar height and rule. The two fixtures record these approved adjustments in `source.review`. Preserve them when refreshing the underlying Figma exports until Foundations and Header match. The other styles, motion and colour targets still come from the exports.
+The December 2026 reading review changed H1–H4, prose and code lines, and the toolbar height and rule. The token and surface fixtures record those changes in `source.review`. The subsequent paper review changed colours and selection strokes on controls and panels. The token, component, selection and surface fixtures document those overrides in `source.paperReview`. Preserve both sets of adjustments when refreshing the underlying Figma exports until the designs match.

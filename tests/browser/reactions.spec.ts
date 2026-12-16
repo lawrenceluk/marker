@@ -134,9 +134,12 @@ for (const colorScheme of ["light", "dark"] as const) {
         tapHeight: inputs[0].closest("label")!.getBoundingClientRect().height,
         selectedChipFill: css(options[0]).backgroundColor,
         unselectedChipFill: css(options[1]).backgroundColor,
-        tagSelected: (() => {
+        selectedBorder: css(options[0]).borderTopColor,
+        selectedInset: css(options[0]).boxShadow,
+        unselectedInset: css(options[1]).boxShadow,
+        surface: (() => {
           const probe = document.body.appendChild(document.createElement("span"));
-          probe.style.backgroundColor = "var(--tag-selected)";
+          probe.style.backgroundColor = "var(--surface)";
           const color = css(probe).backgroundColor;
           probe.remove();
           return color;
@@ -144,16 +147,19 @@ for (const colorScheme of ["light", "dark"] as const) {
       };
     });
     expect(appearance.uncheckedAppearance).toBe("none");
-    expect(appearance.uncheckedFill).toBe("rgba(0, 0, 0, 0)");
+    expect(appearance.uncheckedFill).toBe(appearance.surface);
     expect(appearance.uncheckedBorder).toBe(appearance.foreground);
     expect(appearance.checkedFill).toBe(appearance.foreground);
     expect(appearance.checkedTick).toBe("1");
     expect(appearance.uncheckedTick).toBe("0");
     expect(appearance.tickColor).toBe(appearance.background);
     expect(appearance.tapHeight).toBeGreaterThanOrEqual(44);
-    // Ask options are Tag filters: selected takes the slab (tag/selected-bg), unselected has no fill.
-    expect(appearance.selectedChipFill).toBe(appearance.tagSelected);
-    expect(appearance.unselectedChipFill).toBe("rgba(0, 0, 0, 0)");
+    // The selected option adds an inset ink ring without changing the shared surface.
+    expect(appearance.selectedChipFill).toBe(appearance.surface);
+    expect(appearance.unselectedChipFill).toBe(appearance.surface);
+    expect(appearance.selectedBorder).toBe(appearance.foreground);
+    expect(appearance.selectedInset).toContain(appearance.foreground);
+    expect(appearance.unselectedInset).toBe("none");
     await page.screenshot({ path: `test-results/reaction-contrast-${colorScheme}-${info.project.name}.png`, fullPage: true, animations: "disabled" });
   });
 }

@@ -1,37 +1,33 @@
 @import "tailwindcss";
 
 /*
- * Color tokens (docs/typography.md, Figma "Foundations / Color"). Paper and ink;
- * the slab is the one strong surface; --accent-new means "new or unread" and
- * nothing else. Ratios are WCAG on --background.
+ * Linen is the writing canvas. Filled UI shares one Cream surface in each
+ * scheme. Set data-paper="cream" on <html> for the original paper and ink.
+ * See docs/typography.md for the contrast checks and semantic colors.
  */
 :root {
-  --background: #f3eee4; /* bg/paper */
-  --foreground: #2a2520; /* text/ink, 13.1:1 */
+  --background: #faf8f5;
+  --surface: #f3eee4;
+  --foreground: #302925;
+  --muted: #665c55;
+  --anchor-highlight: #f5d9bc;
+  --anchor-rule: #a85e29;
   /* Dividers and menu borders; derived so it follows both color schemes. */
   --hairline: color-mix(in srgb, var(--foreground) 18%, transparent); /* rule/hair */
   --rule-ink: var(--foreground); /* rule/ink: list top rules, popover edges, hover rules */
-  --muted: #6b6256; /* text/muted, 5.2:1 */
-  /* Status text. Red-700 keeps 4.5:1 on paper (5.6:1) and on --danger-surface (4.9:1). */
+  /* Status ink and interaction states stay distinct on either paper. */
   --danger: #b91c1c;
   --danger-surface: color-mix(in srgb, var(--danger) 8%, var(--background));
-  --code-background: color-mix(in srgb, var(--foreground) 6%, transparent); /* code/bg */
+  --surface-hover: color-mix(in srgb, var(--foreground) 6%, transparent);
   --code-foreground: var(--foreground);
-  --accent-new: #b04410; /* accent/new, 4.9:1 */
+  --accent-new: #b04410; /* new or unread only */
   --accent-soft: color-mix(in srgb, var(--accent-new) 12%, transparent);
   --slab: #1f2a37; /* slab/bg */
   --slab-hover: #2e4258;
   --on-slab: #fbf8f2; /* 13.7:1 on --slab */
   --on-slab-muted: #c9c2b5; /* 8.2:1 on --slab */
   --focus-ring: var(--foreground);
-  --tag-selected: var(--slab);
-  --tag-selected-on: var(--on-slab);
-  --tag-count: color-mix(in srgb, var(--foreground) 8%, transparent);
-  --tag-count-selected: color-mix(in srgb, var(--on-slab) 16%, transparent);
   --scrim: rgb(42 37 32 / 0.24); /* behind bottom sheets */
-  /* Comment anchors keep their yellow highlight (a deliberate exception to paper and ink). */
-  --anchor-highlight: rgb(234 179 8 / 0.16);
-  --anchor-rule: rgb(202 138 4 / 0.5);
   --lightbox: rgb(30 27 24 / 0.94); /* behind the lightbox image */
 
   /* The same measure and page inset apply to the reader, editor, Home and folders. */
@@ -86,13 +82,13 @@
 
 @theme inline {
   --color-background: var(--background);
+  --color-surface: var(--surface);
   --color-foreground: var(--foreground);
   --color-hairline: var(--hairline);
   --color-muted: var(--muted);
   --color-danger: var(--danger);
   --color-danger-surface: var(--danger-surface);
   --color-rule-ink: var(--rule-ink);
-  --color-code-background: var(--code-background);
   --color-accent-new: var(--accent-new);
   --color-accent-soft: var(--accent-soft);
   --color-slab: var(--slab);
@@ -100,30 +96,44 @@
   --color-on-slab: var(--on-slab);
   --color-on-slab-muted: var(--on-slab-muted);
   --color-focus-ring: var(--focus-ring);
-  --color-tag-selected: var(--tag-selected);
-  --color-tag-selected-on: var(--tag-selected-on);
-  --color-tag-count: var(--tag-count);
-  --color-tag-count-selected: var(--tag-count-selected);
   --color-scrim: var(--scrim);
   --color-lightbox: var(--lightbox);
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: #1e1b18;
-    --foreground: #ede6da; /* 13.8:1 */
-    --muted: #a89e8f; /* 6.5:1 */
+    --background: #1e1c1b;
+    --surface: #302821;
+    --foreground: #f1ebe5;
+    --muted: #bdb0a5;
+    --anchor-highlight: #5b412e;
+    --anchor-rule: #e4aa71;
     /* Red-400: 6.2:1 on the dark paper. */
     --danger: #f87171;
-    --code-background: color-mix(in srgb, var(--foreground) 7%, transparent);
+    --surface-hover: color-mix(in srgb, var(--foreground) 7%, transparent);
     --accent-new: #f0894a; /* 6.8:1 */
     --accent-soft: color-mix(in srgb, var(--accent-new) 16%, transparent);
     --slab: #2e4258;
     --slab-hover: #3b5470;
     --on-slab: #f3eee4; /* 8.9:1 on --slab */
-    --tag-count: color-mix(in srgb, var(--foreground) 12%, transparent);
     --scrim: rgb(0 0 0 / 0.5);
     --lightbox: rgb(0 0 0 / 0.9);
+  }
+}
+
+:root[data-paper="cream"] {
+  --background: var(--surface);
+  --foreground: #2a2520;
+  --muted: #6b6256;
+  --anchor-highlight: rgb(234 179 8 / 0.16);
+  --anchor-rule: rgb(202 138 4 / 0.5);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-paper="cream"] {
+    --surface: #1e1b18;
+    --foreground: #ede6da;
+    --muted: #a89e8f;
   }
 }
 
@@ -193,12 +203,14 @@ main.note-shell { padding-block: 1.5rem 3rem; }
 
 .rail-card {
   position: absolute;
-  inset-inline: 0;
+  /* Match the open thread's text edge without shrinking its measure. */
+  inset-inline: -16px;
   visibility: hidden;
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding-top: 12px;
+  padding: 12px 16px;
+  background: var(--surface);
   border-top: 1px solid var(--hairline);
   text-align: left;
   cursor: pointer;
@@ -289,7 +301,7 @@ main.note-shell { padding-block: 1.5rem 3rem; }
 }
 
 .prose code {
-  background: var(--code-background);
+  background: var(--surface);
   color: var(--code-foreground);
   padding: 0.1rem 0.3rem;
   font-size: 0.875em;
@@ -299,7 +311,7 @@ main.note-shell { padding-block: 1.5rem 3rem; }
 }
 
 .prose pre {
-  background: var(--code-background);
+  background: var(--surface);
   color: var(--code-foreground);
   padding: calc(0.75 * var(--prose-line)) 1rem;
   font-size: var(--text-sm);
@@ -313,7 +325,7 @@ main.note-shell { padding-block: 1.5rem 3rem; }
  * on desktop; always shown where there is no hover.
  */
 .prose .code-block { position: relative; }
-.code-copy { position: absolute; top: 0.5rem; right: 0.5rem; display: inline-flex; align-items: center; gap: 0.25rem; height: 1.75rem; padding: 0 0.5rem; border: 1px solid var(--hairline); border-radius: 999px; background: color-mix(in srgb, var(--background) 92%, transparent); color: var(--muted); font-family: var(--font-sans); font-size: var(--text-xs); line-height: 1; cursor: pointer; user-select: none; -webkit-user-select: none; opacity: 0; transition: opacity var(--duration-quick) var(--ease-out), color var(--duration-quick) var(--ease-out); }
+.code-copy { position: absolute; top: 0.5rem; right: 0.5rem; display: inline-flex; align-items: center; gap: 0.25rem; height: 1.75rem; padding: 0 0.5rem; border: 1px solid var(--hairline); border-radius: 999px; background: var(--surface); color: var(--muted); font-family: var(--font-sans); font-size: var(--text-xs); line-height: 1; cursor: pointer; user-select: none; -webkit-user-select: none; opacity: 0; transition: opacity var(--duration-quick) var(--ease-out), color var(--duration-quick) var(--ease-out); }
 .code-block:is(:hover, :focus-within) .code-copy, .code-copy[data-copy-status="copied"], .code-copy[data-copy-status="failed"] { opacity: 1; }
 .code-copy:hover { color: var(--foreground); border-color: var(--rule-ink); }
 .code-copy:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; color: var(--foreground); }
@@ -338,7 +350,7 @@ main.note-shell { padding-block: 1.5rem 3rem; }
 .prose .reaction-task { list-style: none; margin-left: -1.5rem; }
 .reaction-task-label { display: flex; align-items: flex-start; gap: 0.7rem; min-height: 2.75rem; cursor: pointer; }
 .reaction-task-control { position: relative; width: 1.4rem; height: 1.4rem; flex: none; margin-top: 0.16rem; }
-.reaction-task-control input { appearance: none; -webkit-appearance: none; display: block; width: 100%; height: 100%; margin: 0; border: 2px solid var(--foreground); border-radius: 0.35rem; background: transparent; cursor: pointer; }
+.reaction-task-control input { appearance: none; -webkit-appearance: none; display: block; width: 100%; height: 100%; margin: 0; border: 2px solid var(--foreground); border-radius: 0.35rem; background: var(--surface); cursor: pointer; }
 .reaction-task-control input:checked { background: var(--foreground); }
 .reaction-task-control svg { position: absolute; inset: 0; width: 100%; height: 100%; color: var(--background); pointer-events: none; opacity: 0; }
 .reaction-task-control input:checked + svg { opacity: 1; }
@@ -347,10 +359,9 @@ main.note-shell { padding-block: 1.5rem 3rem; }
 .reaction-ask { border: 0; padding: 0; background: transparent; }
 .reaction-ask legend { font-weight: 500; font-size: var(--text-base); line-height: var(--text-base--line-height); padding: 0; margin-bottom: 12px; }
 .reaction-options { display: flex; flex-wrap: wrap; gap: 8px; }
-.reaction-option { appearance: none; display: inline-flex; align-items: center; height: 32px; padding: 0 12px; border: 1px solid var(--hairline); border-radius: 999px; background: transparent; color: var(--foreground); font-size: var(--text-xs); line-height: 18px; transition: border-color var(--duration-quick) var(--ease-out); }
+.reaction-option { appearance: none; display: inline-flex; align-items: center; height: 32px; padding: 0 12px; border: 1px solid var(--hairline); border-radius: 999px; background: var(--surface); color: var(--foreground); font-size: var(--text-xs); line-height: 18px; transition: border-color var(--duration-quick) var(--ease-out); }
 .reaction-option:hover { border-color: var(--rule-ink); }
 @media (pointer: coarse) { .reaction-option { height: 44px; } }
-.reaction-option.selected, .reaction-option.selected:hover { background: var(--tag-selected); border-color: transparent; color: var(--tag-selected-on); font-weight: 600; }
 .reaction-option:disabled, .reaction-task-label input:disabled { opacity: 1; cursor: wait; }
 .reaction-other { width: 100%; height: 56px; margin-top: 0.75rem; border: 0; border-bottom: 1px solid var(--hairline); border-radius: 0; padding: 0; background: transparent; outline: none; }
 .reaction-other::placeholder { color: var(--muted); }
@@ -453,7 +464,7 @@ main.note-shell { padding-block: 1.5rem 3rem; }
 .note-image-frame .image-review-pin { pointer-events: none; }
 .note-image img { display: block; max-width: 100%; max-height: 80vh; height: auto; border-radius: 0.5rem; }
 .note-image:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; border-radius: 0.5rem; }
-.note-image-placeholder { display: inline-flex; align-items: center; gap: 0.5rem; max-width: 100%; padding: 0.6rem 0.85rem; border: 1px dashed var(--hairline); border-radius: 0.6rem; font-size: var(--text-xs); line-height: 1.6; color: color-mix(in srgb, var(--foreground) 55%, transparent); overflow-wrap: anywhere; }
+.note-image-placeholder { display: inline-flex; align-items: center; gap: 0.5rem; max-width: 100%; padding: 0.6rem 0.85rem; border: 1px dashed var(--hairline); border-radius: 0.6rem; font-size: var(--text-xs); line-height: 1.6; color: var(--muted); background: var(--surface); overflow-wrap: anywhere; }
 .note-image-placeholder svg { width: 1.1rem; height: 1.1rem; flex: none; }
 .note-lightbox { max-width: 100vw; max-height: 100dvh; width: 100vw; height: 100dvh; margin: 0; padding: max(1rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right)) max(1rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left)); border: 0; background: transparent; cursor: zoom-out; }
 .note-lightbox[open] { display: flex; align-items: center; justify-content: center; }
@@ -464,20 +475,20 @@ main.note-shell { padding-block: 1.5rem 3rem; }
 
 /* Embeds (docs/embeds.md): a plate between two hairlines, square, no box, never red. */
 .note-embed { display: block; }
-.note-embed-plate { position: relative; display: block; box-sizing: content-box; width: 100%; min-height: 120px; max-height: 2000px; overflow: hidden; border-block: 1px solid var(--hairline); background: var(--background); user-select: none; transition: height var(--duration-fast) var(--ease-out); }
+.note-embed-plate { position: relative; display: block; box-sizing: content-box; width: 100%; min-height: 120px; max-height: 2000px; overflow: hidden; border-block: 1px solid var(--hairline); background: var(--surface); user-select: none; transition: height var(--duration-fast) var(--ease-out); }
 .note-embed-plate[data-mode="dialog"] { height: 100%; max-height: none; border: 0; }
 .note-embed-plate iframe { position: absolute; inset: 0; display: block; width: 100%; height: 100%; border: 0; background: transparent; color-scheme: normal; opacity: 0; }
 .note-embed-plate iframe[data-ready] { opacity: 1; }
-.note-embed-poster, .note-embed-paper { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: contain; object-position: top center; background: var(--background); }
+.note-embed-poster, .note-embed-paper { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: contain; object-position: top center; background: var(--surface); }
 .note-embed-plate[data-phase="loading"] :is(.note-embed-poster, .note-embed-paper) { opacity: 0.6; }
 .note-embed-plate:has(iframe[data-ready]) :is(.note-embed-poster, .note-embed-paper) { visibility: hidden; }
 .note-embed-controls { position: absolute; top: 0.5rem; right: 0.5rem; display: flex; gap: 0.375rem; opacity: 0; transition: opacity var(--duration-quick) var(--ease-out); }
 .note-embed-plate:is(:hover, :focus-within) .note-embed-controls, .note-embed-plate[data-phase="stalled"] .note-embed-controls, .note-embed-plate[data-mode="dialog"] .note-embed-controls { opacity: 1; }
-.note-embed-pill { display: inline-flex; align-items: center; justify-content: center; min-width: 2rem; height: 2rem; padding: 0 0.5rem; border: 1px solid var(--hairline); border-radius: 999px; background: color-mix(in srgb, var(--background) 92%, transparent); color: var(--foreground); font-size: var(--text-base); line-height: 1; cursor: pointer; }
+.note-embed-pill { display: inline-flex; align-items: center; justify-content: center; min-width: 2rem; height: 2rem; padding: 0 0.5rem; border: 1px solid var(--hairline); border-radius: 999px; background: var(--surface); color: var(--foreground); font-size: var(--text-base); line-height: 1; cursor: pointer; }
 .note-embed-pill:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .note-embed-caption { display: block; margin-top: 0.5rem; font-size: var(--text-sm); line-height: var(--text-sm--line-height); color: var(--muted); }
 .note-embed[data-state="missing"] .note-embed-caption { padding-top: 0.5rem; border-top: 1px solid var(--hairline); }
-.note-embed-dialog { max-width: 100vw; max-height: 100dvh; width: 100vw; height: 100dvh; margin: 0; padding: max(0.75rem, env(safe-area-inset-top)) max(0.75rem, env(safe-area-inset-right)) max(0.75rem, env(safe-area-inset-bottom)) max(0.75rem, env(safe-area-inset-left)); border: 0; background: var(--background); }
+.note-embed-dialog { max-width: 100vw; max-height: 100dvh; width: 100vw; height: 100dvh; margin: 0; padding: max(0.75rem, env(safe-area-inset-top)) max(0.75rem, env(safe-area-inset-right)) max(0.75rem, env(safe-area-inset-bottom)) max(0.75rem, env(safe-area-inset-left)); border: 0; background: var(--surface); }
 .note-embed-dialog::backdrop { background: var(--lightbox); }
 @media (hover: none) { .note-embed-controls { opacity: 1; } }
 @media (max-width: 640px) { .note-embed-plate { max-height: 150svh; } }
@@ -491,14 +502,13 @@ main.note-shell { padding-block: 1.5rem 3rem; }
 /* Comments use the reader's icon language; the native text-selection menu stays intact. */
 /* Rides on the comments glyph inside the 48px icon button (Figma Header: badge at 28,6). */
 .comment-count { position: absolute; right: 4px; top: 6px; display: inline-flex; align-items: center; justify-content: center; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px; font-size: var(--text-2xs); line-height: var(--text-2xs--line-height); background: var(--slab); color: var(--on-slab); }
-.comment-sheet { position: fixed; inset: auto; margin: 0; left: clamp(8px, var(--comment-x, 8px), calc(100vw - 336px)); top: var(--comment-y, 20vh); width: min(328px, calc(100vw - 16px)); max-height: min(70dvh, calc(var(--comment-viewport, 100dvh) - 16px)); padding: 0 4px 16px 16px; border: 1px solid var(--rule-ink); border-radius: 0; color: var(--foreground); background: var(--background); overflow-y: auto; }
+.comment-sheet { position: fixed; inset: auto; margin: 0; left: clamp(8px, var(--comment-x, 8px), calc(100vw - 336px)); top: var(--comment-y, 20vh); width: min(328px, calc(100vw - 16px)); max-height: min(70dvh, calc(var(--comment-viewport, 100dvh) - 16px)); padding: 0 4px 16px 16px; border: 1px solid var(--rule-ink); border-radius: 0; color: var(--foreground); background: var(--surface); overflow-y: auto; }
 .comment-sheet::backdrop { background: transparent; }
 .comment-heading { display: flex; align-items: center; gap: 0; min-height: 48px; }
 .comment-quote { flex: 1; min-width: 0; font-family: var(--font-mono); font-size: var(--text-xs); line-height: 18px; color: var(--muted); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .comment-heading > .comment-filter { margin-right: auto; }
 .comment-filter:has(input:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .comment-filter:hover { border-color: var(--rule-ink); }
-.comment-filter.tag-on:hover { border-color: transparent; }
 .comment-icon { position: relative; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 48px; height: 48px; border-radius: 0; color: var(--muted); transition: color var(--duration-quick) var(--ease-out); }
 .comment-icon > svg { width: 20px; height: 20px; }
 .comment-icon:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
@@ -521,29 +531,44 @@ main.note-shell { padding-block: 1.5rem 3rem; }
 .comment-text { font-size: var(--text-sm); line-height: var(--text-sm--line-height); white-space: pre-wrap; overflow-wrap: anywhere; }
 .comment-messages { max-height: min(38dvh, calc(var(--comment-viewport, 100dvh) - 148px)); overflow-y: auto; }
 .comment-compose { display: flex; align-items: flex-end; gap: 4px; }
-/*
- * Selection actions (Figma SelectionGroup, ReactBar, SelectionBar, ShortcutTooltip). Slab is what
- * is chosen and the one thing to do with it: selected note text is slab, and so are its actions
- * on desktop, a pill in the right margin. Phones put them in a paper bar along the bottom, like
- * the editor bar. Tooltips stay paper.
- */
+/* Selected text uses the slab. Floating actions and the phone bar use the same surface as the composer. */
 .tap-select ::selection { background: var(--slab); color: var(--on-slab); }
-.selection-group { position: fixed; z-index: 21; display: flex; align-items: center; height: 48px; padding: 0 8px; border-radius: 999px; background: var(--slab); color: var(--on-slab); }
+.selection-group { position: fixed; z-index: 21; display: flex; align-items: center; height: 48px; padding: 0 8px; border-radius: 999px; background: var(--surface); color: var(--foreground); box-shadow: inset 0 0 0 1px var(--rule-ink); }
 .selection-action, .selection-group .comment-auto-chip { position: relative; display: grid; flex: none; place-items: center; width: 48px; height: 48px; padding: 0; border: 0; border-radius: 999px; background: transparent; color: inherit; font-size: var(--text-xl); line-height: 1; cursor: pointer; }
-.selection-group .selection-action:hover, .selection-group .comment-auto-chip:hover { background: var(--slab-hover); }
+.selection-group .selection-action:hover, .selection-group .comment-auto-chip:hover { background: var(--surface-hover); }
 .selection-action:focus-visible { outline: 2px solid currentColor; outline-offset: -4px; }
 .selection-action:disabled, .comment-auto-chip:disabled { opacity: .4; cursor: default; }
-.selection-divider { flex: none; width: 1px; height: 24px; background: var(--on-slab-muted); }
-.shortcut-tooltip { position: absolute; top: calc(100% + 6px); left: 0; z-index: 22; display: inline-flex; gap: 8px; padding: 4px 8px; border: 1px solid var(--rule-ink); background: var(--background); color: var(--foreground); font-size: var(--text-xs); font-weight: 500; line-height: 16px; white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity var(--duration-quick) var(--ease-out); }
+.selection-divider { flex: none; width: 1px; height: 24px; background: var(--muted); }
+.shortcut-tooltip { position: absolute; top: calc(100% + 6px); left: 0; z-index: 22; display: inline-flex; gap: 8px; padding: 4px 8px; border: 1px solid var(--rule-ink); background: var(--surface); color: var(--foreground); font-size: var(--text-xs); font-weight: 500; line-height: 16px; white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity var(--duration-quick) var(--ease-out); }
 .shortcut-tooltip kbd { font-family: var(--font-mono); font-weight: 400; color: var(--muted); }
 .selection-action:hover > .shortcut-tooltip, .selection-action:focus-visible > .shortcut-tooltip { opacity: 1; }
-.selection-bar { position: fixed; left: 0; right: 0; z-index: 21; display: flex; align-items: center; min-height: 64px; padding: 0 12px env(safe-area-inset-bottom); border-top: 1px solid var(--rule-ink); background: var(--background); color: var(--foreground); }
+.selection-bar { position: fixed; left: 0; right: 0; z-index: 21; display: flex; align-items: center; min-height: 64px; padding: 0 12px env(safe-area-inset-bottom); border-top: 1px solid var(--rule-ink); background: var(--surface); color: var(--foreground); }
 .selection-bar .selection-action { font-size: var(--text-xl); }
 .selection-bar-spacer { flex: 1; }
 body:has(.selection-group, .selection-bar, .comment-sheet[open]) .scroll-actions { visibility: hidden; pointer-events: none; }
-.emoji-picker-panel { position: fixed; z-index: 22; max-width: calc(100vw - 16px); border: 1px solid var(--rule-ink); border-radius: 0; }
-.emoji-reactor-error { position: fixed; z-index: 22; max-width: 272px; padding: 8px 0 0; border-top: 2px solid var(--danger); background: var(--background); color: var(--danger); font-size: var(--text-xs); }
-.comment-compose textarea { flex: 1; min-width: 0; min-height: 56px; max-height: 120px; padding: 16px 0; resize: vertical; outline: none; border: 0; border-bottom: 1px solid var(--hairline); border-radius: 0; font-size: var(--text-base); line-height: var(--text-base--line-height); background: transparent; color: var(--foreground); }
+.emoji-picker-panel { position: fixed; z-index: 22; max-width: calc(100vw - 16px); border: 1px solid var(--rule-ink); border-radius: 0; background: var(--surface); }
+/* The picker ships separate colors for its sticky headings, search and skin-tone menus. */
+.emoji-picker-panel .EmojiPickerReact {
+  --epr-bg-color: var(--surface);
+  --epr-category-label-bg-color: var(--surface);
+  --epr-search-input-bg-color: var(--surface);
+  --epr-search-input-bg-color-active: var(--surface);
+  --epr-emoji-variation-picker-bg-color: var(--surface);
+  --epr-skin-tone-picker-menu-color: var(--surface);
+  --epr-text-color: var(--muted);
+  --epr-search-input-text-color: var(--foreground);
+  --epr-highlight-color: var(--foreground);
+  --epr-category-icon-active-color: var(--foreground);
+  --epr-category-icon-inactive-color: var(--muted);
+  --epr-picker-border-color: transparent;
+  --epr-emoji-variation-indicator-color: var(--muted);
+  --epr-search-border-color: var(--hairline);
+  --epr-preview-border-color: var(--hairline);
+  --epr-hover-bg-color: var(--surface-hover);
+  --epr-focus-bg-color: var(--surface-hover);
+}
+.emoji-reactor-error { position: fixed; z-index: 22; max-width: 272px; padding: 8px 0 0; border-top: 2px solid var(--danger); background: var(--surface); color: var(--danger); font-size: var(--text-xs); }
+.comment-compose textarea { flex: 1; min-width: 0; min-height: 56px; max-height: 120px; padding: 16px 0; resize: vertical; outline: none; border: 0; border-bottom: 1px solid var(--hairline); border-radius: 0; font-size: var(--text-base); line-height: var(--text-base--line-height); background: var(--surface); color: var(--foreground); }
 .comment-compose textarea::placeholder { color: var(--muted); }
 .comment-compose textarea:focus { border-bottom-color: var(--focus-ring); box-shadow: inset 0 -1px 0 var(--focus-ring); }
 [data-comments] { background: var(--anchor-highlight); color: inherit; text-decoration: underline; text-decoration-color: var(--anchor-rule); text-underline-offset: 3px; cursor: pointer; }
@@ -566,10 +591,19 @@ body:has(.selection-group, .selection-bar, .comment-sheet[open]) .scroll-actions
 }
 @media (hover: none) { .comment-icon > span[aria-hidden="true"], .comment-selection > span[aria-hidden="true"], .emoji-selection > span[aria-hidden="true"] { display: none; } }
 
+/* Extend the fill through the page inset. Keep the full column available to editor actions. */
+.note-toolbar, .editor-toolbar {
+  display: flex;
+  align-items: center;
+  min-height: 3rem;
+  margin-inline: calc(-1 * var(--page-inset));
+  background: var(--surface);
+}
 /* A 20px glyph sits 14px inside its 48px target. Align the glyph with the prose. */
-.note-toolbar { display: flex; align-items: center; min-height: 3rem; margin: 0 -0.875rem 1rem; }
+.note-toolbar { padding-inline: calc(var(--page-inset) - 0.875rem); margin-bottom: 1rem; }
+.editor-toolbar { flex-wrap: wrap; justify-content: space-between; gap: 0.5rem; padding: 0.5rem var(--page-inset); }
 .note-toolbar > :last-child:not(:first-child) { margin-left: auto; }
-.toolbar-menu { position: fixed; inset: auto; margin: 0; width: 224px; max-width: calc(100vw - 16px); max-height: calc(100dvh - 16px); overflow-y: auto; padding: 8px 0; border: 1px solid var(--rule-ink); border-radius: 0; color: var(--foreground); background: var(--background); }
+.toolbar-menu { position: fixed; inset: auto; margin: 0; width: 224px; max-width: calc(100vw - 16px); max-height: calc(100dvh - 16px); overflow-y: auto; padding: 8px 0; border: 1px solid var(--rule-ink); border-radius: 0; color: var(--foreground); background: var(--surface); }
 .toolbar-menu-item { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 40px; padding: 0 16px; border-radius: 0; font-size: var(--text-sm); line-height: var(--text-sm--line-height); text-align: left; color: var(--foreground); }
 .toolbar-menu-item > svg { flex: none; width: 16px; height: 16px; color: var(--muted); transition: color var(--duration-quick) var(--ease-out); }
 .toolbar-menu-item[data-armed] { color: var(--danger); }
@@ -580,7 +614,7 @@ body:has(.selection-group, .selection-bar, .comment-sheet[open]) .scroll-actions
 .switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 10px; height: 10px; border-radius: 50%; background: var(--foreground); transition: transform var(--duration-quick) var(--ease-out); }
 .switch[data-on="true"] { border-color: var(--slab); background: var(--slab); }
 .switch[data-on="true"]::after { background: var(--on-slab); transform: translateX(12px); }
-.toolbar-menu-item:hover, .toolbar-menu-item:focus-visible { background: var(--code-background); outline: none; }
+.toolbar-menu-item:hover, .toolbar-menu-item:focus-visible { background: var(--surface-hover); outline: none; }
 .toolbar-menu-item:hover > svg, .toolbar-menu-item:focus-visible > svg { color: var(--foreground); }
 .toolbar-menu-item[data-armed]:hover > svg, .toolbar-menu-item[data-armed]:focus-visible > svg { color: var(--danger); }
 .toolbar-menu-item:disabled { opacity: .4; }
@@ -591,7 +625,7 @@ body:has(.selection-group, .selection-bar, .comment-sheet[open]) .scroll-actions
 
 .tap-select { touch-action: manipulation; }
 
-.tap-pending { position: fixed; z-index: 21; display: grid; place-items: center; width: 17px; height: 17px; border-radius: 50%; color: var(--foreground); background: var(--background); outline: 1px solid var(--hairline); pointer-events: none; }
+.tap-pending { position: fixed; z-index: 21; display: grid; place-items: center; width: 17px; height: 17px; border-radius: 50%; color: var(--foreground); background: var(--surface); outline: 1px solid var(--hairline); pointer-events: none; }
 .tap-pending::after { content: ""; width: 9px; height: 9px; border: 1.5px solid currentColor; border-right-color: transparent; border-radius: 50%; opacity: .55; animation: tap-spin .65s linear infinite; }
 @keyframes tap-spin { to { transform: rotate(360deg); } }
 
@@ -628,22 +662,18 @@ body:has(.selection-group, .selection-bar, .comment-sheet[open]) .scroll-actions
 /* Banner (Figma Banner): an error is danger text under a 2px danger rule; no fill, no box. */
 .banner-error { padding: 12px 0; border-top: 2px solid var(--danger); font-size: var(--text-sm); line-height: var(--text-sm--line-height); color: var(--danger); }
 
-/*
- * Tag (Figma "Components (new)" Tag). Filter: a 32px hairline pill with an inset
- * count; hover rule/ink; selected = the slab with SemiBold. Small: a read-only
- * 20px pill in muted. Clear: a text-only control.
- */
-.tag { display: inline-flex; align-items: center; gap: 2px; height: 32px; padding: 0 12px; border: 1px solid var(--hairline); border-radius: 999px; background: transparent; color: var(--foreground); font-size: var(--text-xs); line-height: 18px; font-weight: 400; white-space: nowrap; transition: border-color var(--duration-quick) var(--ease-out); }
+/* Filters carry a count. Small tags are read-only. Clear stays text-only. */
+.tag { display: inline-flex; align-items: center; gap: 2px; height: 32px; padding: 0 12px; border: 1px solid var(--hairline); border-radius: 999px; background: var(--surface); color: var(--foreground); font-size: var(--text-xs); line-height: 18px; font-weight: 400; white-space: nowrap; transition: border-color var(--duration-quick) var(--ease-out); }
 .tag:has(> .tag-count) { padding-right: 6px; }
 .tag:has(> .tag-count) > .tag-label { margin-right: 6px; }
 :is(a, button).tag:hover { border-color: var(--rule-ink); }
 .tag:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-/* Selected and Clear have no visible stroke; the border stays (transparent) so toggling never shifts the row. */
-.tag-on, .tag-on:is(a, button):hover { border-color: transparent; background: var(--tag-selected); color: var(--tag-selected-on); font-weight: 600; }
-.tag-count { display: inline-flex; align-items: center; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--tag-count); color: var(--muted); font-size: var(--text-2xs); line-height: var(--text-2xs--line-height); font-weight: 400; }
-.tag-on .tag-count { background: var(--tag-count-selected); color: var(--tag-selected-on); }
+/* The extra ink sits inside the border so selection leaves the hit area unchanged. */
+.tag-on, .reaction-option.selected { border-color: var(--rule-ink); box-shadow: inset 0 0 0 1px var(--rule-ink); font-weight: 600; }
+.tag-count { display: inline-flex; align-items: center; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--hairline); color: var(--muted); font-size: var(--text-2xs); line-height: var(--text-2xs--line-height); font-weight: 400; }
+.tag-on .tag-count { color: var(--foreground); }
 .tag-small { height: 20px; padding: 0 8px; color: var(--muted); }
-.tag-clear { border-color: transparent; color: var(--muted); }
+.tag-clear { background: transparent; border-color: transparent; color: var(--muted); }
 .tag-clear:is(a, button):hover { border-color: transparent; color: var(--foreground); }
 /* Long-press selects one tag, so suppress the callout, text selection and double-tap zoom it would otherwise trigger. */
 .tag-touch { cursor: pointer; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: manipulation; }
@@ -679,8 +709,8 @@ a.byline-folder:hover { text-decoration-thickness: 2px; }
 .note-toolbar > .preview-tag:last-child { margin-right: 0; }
 .note-toolbar > .preview-tag + :last-child { margin-left: 0; }
 
-/* Minimal toast when another tab overwrote the session cookie. */
-.note-toast { position: fixed; z-index: 60; left: var(--column-center); bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); display: flex; align-items: center; gap: 12px; max-width: min(24rem, calc(100vw - 2rem)); padding: 10px 12px 10px 14px; border-radius: 0; border: 1px solid var(--rule-ink); background: var(--background); box-shadow: none; font-size: var(--text-sm); }
+/* Session, duplicate and error toasts share the same surface. */
+.note-toast { position: fixed; z-index: 60; left: var(--column-center); bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); display: flex; align-items: center; gap: 12px; max-width: min(24rem, calc(100vw - 2rem)); padding: 10px 12px 10px 14px; border-radius: 0; border: 1px solid var(--rule-ink); background: var(--surface); box-shadow: none; font-size: var(--text-sm); }
 .note-toast-message { margin: 0; flex: 1; }
 .note-toast-pill { flex: none; display: inline-flex; align-items: center; justify-content: center; height: 2rem; padding: 0 14px; border: 1px solid var(--hairline); border-radius: 999px; background: var(--slab); color: var(--on-slab); font-size: var(--text-sm); cursor: pointer; }
 .note-toast-pill:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
@@ -690,8 +720,8 @@ a.byline-folder:hover { text-decoration-thickness: 2px; }
 /* Review keeps the image and ink in one plane, with controls sized to the viewport. */
 .note-lightbox.image-review {
   padding: max(0.5rem, env(safe-area-inset-top)) max(0.5rem, env(safe-area-inset-right)) max(0.5rem, env(safe-area-inset-bottom)) max(0.5rem, env(safe-area-inset-left));
-  background: var(--slab);
-  color: var(--on-slab);
+  background: var(--surface);
+  color: var(--foreground);
   cursor: auto;
   overflow: hidden;
 }
@@ -709,7 +739,7 @@ a.byline-folder:hover { text-decoration-thickness: 2px; }
   flex-wrap: wrap;
   gap: 0.25rem;
 }
-.image-review-toolbar { gap: 0.25rem 0.75rem; }
+.image-review-toolbar { gap: 0.25rem 0.75rem; background: var(--surface); }
 .image-review-toolbar button, .image-review-feedback button {
   display: inline-flex;
   align-items: center;
@@ -722,7 +752,7 @@ a.byline-folder:hover { text-decoration-thickness: 2px; }
   font-size: var(--text-sm);
   cursor: pointer;
 }
-.image-review-toolbar button[aria-pressed="true"] { background: var(--on-slab); color: var(--slab); }
+.image-review-toolbar button[aria-pressed="true"] { background: var(--slab); color: var(--on-slab); }
 .image-review-toolbar button:disabled { opacity: 0.45; cursor: default; }
 .image-review :is(button, [tabindex]):focus-visible { outline: 2px solid currentColor; outline-offset: -3px; }
 .image-review-close { margin-left: auto; }
@@ -803,7 +833,7 @@ a.byline-folder:hover { text-decoration-thickness: 2px; }
 .image-review-feedback {
   min-height: 1.5rem;
   font-size: var(--text-xs);
-  color: var(--on-slab-muted);
+  color: var(--muted);
 }
 .image-review-feedback button { text-decoration: underline; }
-.image-review-message { position: absolute; inset: 0; display: grid; place-items: center; }
+.image-review-message { color: var(--on-slab); position: absolute; inset: 0; display: grid; place-items: center; }

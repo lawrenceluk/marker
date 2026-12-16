@@ -3,39 +3,73 @@
     "fileKey": "Ov96GbFnYeWrUXw7Olvyn7",
     "exportedAt": "2026-10-13",
     "note": "Exported from the Figma file's Foundations variables and text styles via the Figma MCP. Regenerate after any Foundations change; tests/browser/figma-eval.spec.ts grades the app against it.",
-    "review": "2026-12-16 Marker reading review overrides the export for H1–H4, the 26px prose line (including italic, links and table headers) and 14/22 code. Preserve these until Foundations catches up."
+    "review": "2026-12-16 Marker reading review overrides the export for H1–H4, the 26px prose line (including italic, links and table headers) and 14/22 code. Preserve these until Foundations catches up.",
+    "paperReview": "2026-12-16 Linen overrides the paper, ink, muted ink and comment marks. Cream surfaces replace separate chip and code fills. The hover overlay remains ink at 6% or 7%."
   },
   "color": {
     "bg/paper": {
       "css": "--background",
       "light": {
+        "hex": "#faf8f5",
+        "alpha": 1
+      },
+      "dark": {
+        "hex": "#1e1c1b",
+        "alpha": 1
+      }
+    },
+    "bg/surface": {
+      "css": "--surface",
+      "light": {
         "hex": "#f3eee4",
         "alpha": 1
       },
       "dark": {
-        "hex": "#1e1b18",
+        "hex": "#302821",
         "alpha": 1
       }
     },
-    "text/ink": {
-      "css": "--foreground",
+    "comment/highlight": {
+      "css": "--anchor-highlight",
       "light": {
-        "hex": "#2a2520",
+        "hex": "#f5d9bc",
         "alpha": 1
       },
       "dark": {
-        "hex": "#ede6da",
+        "hex": "#5b412e",
+        "alpha": 1
+      }
+    },
+    "comment/rule": {
+      "css": "--anchor-rule",
+      "light": {
+        "hex": "#a85e29",
+        "alpha": 1
+      },
+      "dark": {
+        "hex": "#e4aa71",
         "alpha": 1
       }
     },
     "text/muted": {
       "css": "--muted",
       "light": {
-        "hex": "#6b6256",
+        "hex": "#665c55",
         "alpha": 1
       },
       "dark": {
-        "hex": "#a89e8f",
+        "hex": "#bdb0a5",
+        "alpha": 1
+      }
+    },
+    "text/ink": {
+      "css": "--foreground",
+      "light": {
+        "hex": "#302925",
+        "alpha": 1
+      },
+      "dark": {
+        "hex": "#f1ebe5",
         "alpha": 1
       }
     },
@@ -64,22 +98,22 @@
     "rule/hair": {
       "css": "--hairline",
       "light": {
-        "hex": "#2a2520",
+        "hex": "#302925",
         "alpha": 0.18
       },
       "dark": {
-        "hex": "#ede6da",
+        "hex": "#f1ebe5",
         "alpha": 0.18
       }
     },
     "rule/ink": {
       "css": "--rule-ink",
       "light": {
-        "hex": "#2a2520",
+        "hex": "#302925",
         "alpha": 1
       },
       "dark": {
-        "hex": "#ede6da",
+        "hex": "#f1ebe5",
         "alpha": 1
       }
     },
@@ -116,15 +150,15 @@
         "alpha": 1
       }
     },
-    "code/bg": {
-      "css": "--code-background",
+    "state/hover": {
+      "css": "--surface-hover",
       "light": {
-        "hex": "#2a2520",
-        "alpha": 0.059
+        "hex": "#302925",
+        "alpha": 0.06
       },
       "dark": {
-        "hex": "#ede6da",
-        "alpha": 0.071
+        "hex": "#f1ebe5",
+        "alpha": 0.07
       }
     },
     "status/danger": {
@@ -152,33 +186,11 @@
     "focus/ring": {
       "css": "--focus-ring",
       "light": {
-        "hex": "#2a2520",
+        "hex": "#302925",
         "alpha": 1
       },
       "dark": {
-        "hex": "#ede6da",
-        "alpha": 1
-      }
-    },
-    "tag/selected-bg": {
-      "css": "--tag-selected",
-      "light": {
-        "hex": "#1f2a37",
-        "alpha": 1
-      },
-      "dark": {
-        "hex": "#2e4258",
-        "alpha": 1
-      }
-    },
-    "tag/selected-on": {
-      "css": "--tag-selected-on",
-      "light": {
-        "hex": "#fbf8f2",
-        "alpha": 1
-      },
-      "dark": {
-        "hex": "#f3eee4",
+        "hex": "#f1ebe5",
         "alpha": 1
       }
     },
@@ -204,17 +216,6 @@
         "alpha": 1
       }
     },
-    "tag/count": {
-      "css": "--tag-count",
-      "light": {
-        "hex": "#2a2520",
-        "alpha": 0.08
-      },
-      "dark": {
-        "hex": "#ede6da",
-        "alpha": 0.12
-      }
-    },
     "overlay/lightbox": {
       "css": "--lightbox",
       "light": {
@@ -224,17 +225,6 @@
       "dark": {
         "hex": "#000000",
         "alpha": 0.9
-      }
-    },
-    "tag/count-selected": {
-      "css": "--tag-count-selected",
-      "light": {
-        "hex": "#fbf8f2",
-        "alpha": 0.16
-      },
-      "dark": {
-        "hex": "#f3eee4",
-        "alpha": 0.16
       }
     }
   },

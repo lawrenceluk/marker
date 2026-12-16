@@ -17,14 +17,14 @@ const CONTENT = "We want to ship the folder view before Friday, ahead of the API
 const PHRASE = "the five most active folders";
 
 type Row = { scheme: string; surface: string; property: string; expected: string; actual: string; pass: boolean };
-type Box = { x: number; y: number; width: number; height: number; padding: number[]; radius: number; background: string; color: string; border: { width: number; color: string }[]; family: string; weight: string; size: string; lineHeight: string; opacity: string; columnGap: number };
+type Box = { x: number; y: number; width: number; height: number; padding: number[]; radius: number; background: string; color: string; border: { width: number; color: string }[]; shadow: string; family: string; weight: string; size: string; lineHeight: string; opacity: string; columnGap: number };
 const read = (locator: Locator, pseudo?: string): Promise<Box> =>
   locator.first().evaluate((element, pseudo) => {
     const s = getComputedStyle(element, pseudo), r = element.getBoundingClientRect();
     const side = (n: string) => ({ width: parseFloat(s.getPropertyValue(`border-${n}-width`)), color: s.getPropertyValue(`border-${n}-color`) });
     return {
       x: r.x, y: r.y, width: r.width, height: r.height, padding: [s.paddingTop, s.paddingRight, s.paddingBottom, s.paddingLeft].map(parseFloat),
-      radius: parseFloat(s.borderTopLeftRadius), background: s.backgroundColor, color: s.color, border: ["top", "right", "bottom", "left"].map(side),
+      radius: parseFloat(s.borderTopLeftRadius), background: s.backgroundColor, color: s.color, border: ["top", "right", "bottom", "left"].map(side), shadow: s.boxShadow,
       family: s.fontFamily, weight: s.fontWeight, size: s.fontSize, lineHeight: s.lineHeight, opacity: s.opacity, columnGap: parseFloat(s.columnGap) || 0,
     };
   }, pseudo);
@@ -50,6 +50,10 @@ function grader(rows: Row[], scheme: "light" | "dark") {
     row,
     num: (property: string, want: number, got: number, t = 0.5) => row(property, `${want}px`, `${+got.toFixed(2)}px`, Math.abs(got - want) <= t),
     color: (property: string, token: string | null, got: string) => row(property, token ? `${token} ${tok(token)!.hex}` : "none", show(got), same(got, token)),
+    inset: (want: { token: string; width: number }, got: Box) => {
+      const ring = got.shadow.match(/^(.*\)) 0px 0px 0px (\d+(?:\.\d+)?)px inset$/);
+      row("inset ring", `${want.width}px ${want.token}`, got.shadow, !!ring && Number(ring[2]) === want.width && same(ring[1], want.token));
+    },
     stroke: (property: string, side: number, want: { token: string; width: number } | null, got: Box) => {
       const b = got.border[side], drawn = channels(b.color).alpha === 0 ? 0 : b.width;
       row(`${property} width`, `${want ? want.width : 0}px`, `${drawn}px`, Math.abs(drawn - (want ? want.width : 0)) <= 0.5);
@@ -91,7 +95,8 @@ async function desktop(page: Page, scheme: "light" | "dark", rows: Row[], key: s
   ["top", "right", "bottom", "left"].forEach((s, i) => g.num(`padding-${s}`, spec.padding[i], b.padding[i]));
   g.row("shape", "pill", b.radius >= b.height / 2 ? "pill" : `${b.radius}px`, b.radius >= b.height / 2);
   g.color("fill", spec.fill, b.background);
-  for (const [i, s] of ["top", "right", "bottom", "left"].entries()) g.stroke(`${s} edge`, i, null, b);
+  g.inset(spec.inset, b);
+  for (const [i, s] of ["top", "right", "bottom", "left"].entries()) g.stroke(`${s} edge`, i, spec.stroke, b);
   await g.order("order", spec.order.Default, group);
   const commentButton = group.getByRole("button", { name: "Comment on selection" });
   const cb = await read(commentButton);
@@ -142,7 +147,8 @@ async function desktop(page: Page, scheme: "light" | "dark", rows: Row[], key: s
   ["top", "right", "bottom", "left"].forEach((s, i) => g.num(`padding-${s}`, rs.padding[i], r.padding[i]));
   g.row("shape", "pill", r.radius >= r.height / 2 ? "pill" : `${r.radius}px`, r.radius >= r.height / 2);
   g.color("fill", rs.fill, r.background);
-  for (const [i, s] of ["top", "right", "bottom", "left"].entries()) g.stroke(`${s} edge`, i, null, r);
+  g.inset(rs.inset, r);
+  for (const [i, s] of ["top", "right", "bottom", "left"].entries()) g.stroke(`${s} edge`, i, rs.stroke, r);
   const emoji = await reactBar.getByRole("button", { name: /^React with / }).count();
   g.row("reactions", String(rs.emoji), String(emoji), emoji === rs.emoji);
   g.num("button", rs.button, (await read(reactBar.getByRole("button", { name: "Search emoji" }))).width);

@@ -772,8 +772,7 @@ export function CommentedViewer({
         : <span role="status" className="sr-only">{reactionBusy || Object.keys(reactionDrafts).length ? "Saving choices…" : "Choices saved"}</span>)}
       {pending && !active && <span className="tap-pending" role="status" aria-label="Choosing quote" style={{ left: pending.x, top: pending.y }} />}
       <div ref={actions} className="contents">{selection && !active && (() => {
-        // Figma SelectionGroup / ReactBar (desktop) and SelectionBar (phones): slab is what is
-        // chosen and the one thing to do with it, so the selection's actions are slab too.
+        // Desktop shows a floating group. Coarse pointers get the bottom bar.
         const coarse = window.matchMedia("(pointer: coarse)").matches;
         const state = autoSelection.current;
         const size = state ? state.candidates[state.index].end - state.candidates[state.index].start : 0;

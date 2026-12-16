@@ -50,7 +50,7 @@ test("select → icon → type → send, then agent edit/resolve and focused rep
     expect(bar.y + bar.height).toBeCloseTo(page.viewportSize()!.height, 0);
     expect(bounds!.y).toBeGreaterThanOrEqual(bar.y);
   } else {
-    // Desktop: a slab pill in the right margin, level with the selection's last line.
+    // The desktop pill sits in the right margin, level with the selection's last line.
     const group = (await page.locator(".selection-group").boundingBox())!;
     const column = (await page.locator(".tap-select").boundingBox())!;
     expect(group.x - (column.x + column.width)).toBeCloseTo(16, 0);

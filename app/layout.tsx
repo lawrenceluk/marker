@@ -59,6 +59,7 @@ export default function RootLayout({
     // Font variables sit on <html> so the :root type tokens in globals.css can resolve them.
     <html
       lang="en"
+      data-paper="linen"
       className={`${geistSans.variable} ${geistItalic.variable} ${geistMono.variable}`}
     >
       <head>

@@ -34,6 +34,13 @@ test("selection separates compact emoji reactions from the written comment compo
   const picker = page.locator(".emoji-picker-panel");
   const fullHeight = (await picker.boundingBox())!.height;
   const search = page.getByPlaceholder("Search");
+  // The picker ships its own themes. Neither should paint over Marker's surface.
+  for (const colorScheme of ["dark", "light"] as const) {
+    await page.emulateMedia({ colorScheme });
+    const fill = await picker.evaluate(el => getComputedStyle(el).backgroundColor);
+    await expect(picker.locator(".EmojiPickerReact")).toHaveCSS("background-color", fill);
+    await expect(search).toHaveCSS("background-color", fill);
+  }
   const match = page.getByRole("button", { name: /brachiosaurus|tyrannosaurus/i }).first();
   await search.fill("dinosaur");
   // The available height can change as the keyboard opens during a search.
