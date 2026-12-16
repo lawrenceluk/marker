@@ -111,7 +111,7 @@ export function CommentedViewer({
   const [pinDraft, setPinDraft] = useState<ReviewPinDraft | null>(null);
   const [draft, setDraft] = useState("");
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [saving, setSaving] = useState(false);
   const writing = useRef(false);
   const [showResolved, setShowResolved] = useState(false);
   const [reactionDrafts, setReactionDrafts] = useState<Record<string, ResponseChange>>({});
@@ -126,6 +126,10 @@ export function CommentedViewer({
   const actions = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const currentSnapshot = snapshot?.rev === rev && snapshot.content === content ? snapshot : null;
+  // A new draft is fine during refresh. Its write must not invalidate the
+  // in-flight read that replaces the old snapshot and releases the rail.
+  const commentsPending = !currentSnapshot && settledRev !== rev;
+  const busy = saving || commentsPending;
   const threads = currentSnapshot?.comments ?? [];
   const thread = threads.find((t) => t.id === active);
   const reviewStamp = currentSnapshot?.review_note ? { rev, note: currentSnapshot.review_note } : null;
@@ -570,14 +574,14 @@ export function CommentedViewer({
       return fail("Note changed. Reopen the note before adding image marks.", true);
     writing.current = true;
     readVersion.current++;
-    setBusy(true);
+    setSaving(true);
     setError("");
     try {
       const response = await noteFetch("/api/comments", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          if_rev: stamp?.rev ?? snapshot?.rev ?? rev,
+          if_rev: stamp?.rev ?? rev,
           review_note: stamp?.note,
           operations: [operation],
         }),
@@ -610,7 +614,7 @@ export function CommentedViewer({
       return fail((e as Error).message);
     } finally {
       writing.current = false;
-      setBusy(false);
+      setSaving(false);
     }
   }
   function send() {
@@ -756,7 +760,7 @@ export function CommentedViewer({
           </ImageReviewContext.Provider>
         </div>
         <CommentRail host={root} dialog={dialog} actions={actions} threads={threads}
-          pending={!currentSnapshot && settledRev !== rev} activeId={active} onOpen={open} />
+          pending={commentsPending} activeId={active} onOpen={open} />
         <ScrollActions />
       </div>
       {/* Saving is silent on screen (screen readers still hear it); only a failure shows. */}
@@ -796,7 +800,7 @@ export function CommentedViewer({
             </button>;
         const emojis = <>
           {suggestedEmojis.map((emoji, index) => <button type="button" key={`${index}-${emoji}`} className="selection-action" disabled={busy} aria-label={`React with ${emoji}`} onClick={() => sendEmoji(emoji)}>{emoji}</button>)}
-          <button type="button" className="selection-action" aria-label="Search emoji" aria-expanded={showEmojiPicker} onClick={() => setShowEmojiPicker(value => !value)}><Search size={20} /></button>
+          <button type="button" className="selection-action" disabled={busy} aria-label="Search emoji" aria-expanded={showEmojiPicker} onClick={() => setShowEmojiPicker(value => !value)}><Search size={20} /></button>
         </>;
         const pickerWidth = Math.min(320, window.innerWidth - 16);
         if (coarse) {
@@ -903,6 +907,7 @@ export function CommentedViewer({
             <X size={20} />
           </ToolbarButton>
         </div>
+        {commentsPending && <p role="status" className="text-sm text-muted">Loading comments…</p>}
         {error && (
           <p role="alert" className="text-sm text-danger">
             {error}{" "}
@@ -945,7 +950,7 @@ export function CommentedViewer({
                   <span className="comment-body">{t.messages[0].text}</span>
                 </button>
               ))}
-            {!threads.filter((t) => showResolved || !t.resolved).length && (
+            {!commentsPending && !threads.filter((t) => showResolved || !t.resolved).length && (
               <p className="comment-empty">
                 {threads.length
                   ? "No open comments."

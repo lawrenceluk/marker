@@ -211,6 +211,59 @@ test("a dense rail scrolls to the last card and holds its place behind a modal t
   await expect(rail).toHaveCSS("height", "0px");
 });
 
+test("a new comment can be drafted during refresh without cancelling the incoming threads", async ({ page, request }) => {
+  await page.setViewportSize({ width: 1280, height: 640 });
+  const key = `refresh-${crypto.randomUUID()}`;
+  const note = await request.post("/api/content", { data: { key, content: "Original passage." } });
+  const operations = Array.from({ length: 12 }, (_, i) => ({
+    action: "create", start: 0, end: 8, text: `Question ${i + 1}`,
+  }));
+  await expect(await request.post("/api/comments", { data: { key, if_rev: (await note.json()).rev, operations } })).toBeOK();
+  await page.goto(`/?key=${key}&persist=1`);
+  const rail = page.locator(".comment-rail");
+  const cards = rail.locator(".rail-card");
+  await expect(cards).toHaveCount(12);
+  await expect.poll(async () => (await box(rail)).height).toBeGreaterThan(640);
+  const replacement = await request.post("/api/content", { data: { key, content: "A completely new paragraph." } });
+  await expect(replacement).toBeOK();
+  const { rev } = await replacement.json();
+  await checkRevision(page);
+  const release = await pauseNextRequest(page, "/api/comments");
+  const writes: number[] = [];
+  page.on("request", req => {
+    if (apiPath(req.url(), "/api/comments") && req.method() === "POST") writes.push(req.postDataJSON().if_rev);
+  });
+  const field = page.getByLabel("Comment as You");
+  const send = page.getByRole("button", { name: "Send comment" });
+  const paragraph = page.locator(".prose p [data-source-start]");
+  try {
+    await page.getByRole("button", { name: "Note updated · Refresh" }).click();
+    await expect(rail).toHaveAttribute("aria-busy", "true");
+    await paragraph.selectText();
+    await page.getByRole("button", { name: "React to selection" }).click();
+    await expect(page.getByRole("button", { name: /^React with/ }).first()).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Search emoji" })).toBeDisabled();
+    await page.mouse.click(10, 10);
+    await paragraph.selectText();
+    await page.getByRole("button", { name: "Comment on selection" }).click();
+    await field.fill("Keep my draft");
+    await field.press("Control+Enter");
+    await expect(send).toBeDisabled();
+    await expect(field).toHaveValue("Keep my draft");
+  } finally {
+    release();
+  }
+  await expect(rail).toHaveAttribute("aria-busy", "false");
+  await expect(rail).toHaveCSS("height", "0px");
+  await expect(send).toBeEnabled();
+  await expect(field).toHaveValue("Keep my draft");
+  expect(writes).toHaveLength(0);
+  await send.click();
+  await expect(cards).toHaveCount(1);
+  await expect(cards).toContainText("Keep my draft");
+  expect(writes).toEqual([rev]);
+});
+
 test("scroll arrows yield to a restored preview after a resize", async ({ page, request }, info) => {
   test.skip(info.project.name !== "chromium", "Wide reader");
   await page.setViewportSize({ width: 1280, height: 650 });
