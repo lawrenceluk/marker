@@ -13,6 +13,7 @@ import { Check, MessageCircle, MessageSquarePlus, Minus, Plus, RotateCcw, Search
 import dynamic from "next/dynamic";
 
 import { CommentRail } from "./CommentRail";
+import { ScrollActions } from "./ScrollActions";
 import { ContentViewer, type ResponseChange } from "./ContentViewer";
 import { ToolbarButton, toolbarButtonClass } from "./ToolbarButton";
 import { SelectionActionButton } from "./SelectionActionButton";
@@ -748,6 +749,7 @@ export function CommentedViewer({
           </ImageReviewContext.Provider>
         </div>
         <CommentRail host={root} dialog={dialog} actions={actions} threads={threads} activeId={active} onOpen={open} />
+        <ScrollActions />
       </div>
       {/* Saving is silent on screen (screen readers still hear it); only a failure shows. */}
       {blocks.length > 0 && (reactionError

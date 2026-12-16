@@ -22,7 +22,6 @@ import { bodyWithoutFrontMatter, FRONT_MATTER_HEADER, type DisplayFrontMatter } 
 import { AssetUrlsProvider, urlsFromAssets } from "./NoteImage";
 import { NoteToolbar } from "./NoteToolbar";
 import { RenameKey } from "./RenameKey";
-import { ScrollActions } from "./ScrollActions";
 import { NoteToast } from "./NoteToast";
 
 const DUPLICATE_ARRIVAL_FLAG = "marker:duplicate-arrival";
@@ -639,7 +638,6 @@ function NoteAppBody({
           />
         )}
       </main>
-      {appState === "viewing" && <ScrollActions />}
       {toast && (
         <NoteToast
           message={toast.message}
