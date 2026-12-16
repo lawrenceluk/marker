@@ -109,6 +109,39 @@ test("a pushed preview opens in place and a growing thread clears the neighborin
   await expect.poll(async () => (await box(cards.first())).y).toBeCloseTo(first.y, 0);
 });
 
+test("a dense rail scrolls to the last card and holds its place behind a modal thread", async ({ page, request }, info) => {
+  test.skip(info.project.name !== "chromium", "Wide reader");
+  await page.setViewportSize({ width: 1120, height: 670 });
+  const key = `dense-${crypto.randomUUID()}`;
+  const content = "One short sentence.";
+  const note = await request.post("/api/content", { data: { key, content } });
+  const operations = Array.from({ length: 10 }, (_, index) => ({
+    action: "create", start: 0, end: 3, text: `Question ${index + 1}. ${"Text wrapping over four lines. ".repeat(6)}`,
+  }));
+  await expect(await request.post("/api/comments", { data: { key, if_rev: (await note.json()).rev, operations } })).toBeOK();
+  await page.goto(`/?key=${key}&persist=1`);
+  const cards = page.locator(".rail-card:visible");
+  await expect(cards).toHaveCount(10);
+  await expectSeparated(page, ".comment-sheet[open]");
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await expect(cards.last()).toBeInViewport({ ratio: 1 });
+  await expect(page.locator(".scroll-actions")).toHaveAttribute("inert", "");
+  const position = () => page.evaluate(() => [window.scrollY, document.documentElement.scrollHeight]);
+  const rest = await position();
+  expect(rest[0]).toBeGreaterThan(0);
+  await cards.last().click();
+  await expect(page.getByRole("dialog", { name: "Comment thread" })).toBeVisible();
+  await expectSeparated(page, ".comment-sheet[open]");
+  const open = await position();
+  await page.mouse.move(100, 400);
+  await page.mouse.wheel(0, -800);
+  await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+  expect(await position()).toEqual(open);
+  await page.keyboard.press("Escape");
+  await expect.poll(position).toEqual(rest);
+  await expect(cards.last()).toBeFocused();
+});
+
 test("the widest selection, emoji picker and composer reserve space beside the quote", async ({ page, request }, info) => {
   test.skip(info.project.name !== "chromium", "Desktop double click");
   await page.setViewportSize({ width: 1440, height: 900 });

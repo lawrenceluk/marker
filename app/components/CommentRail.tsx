@@ -76,8 +76,9 @@ export function CommentRail({ host, dialog, actions, threads, activeId, onOpen }
       aside.style.height = `${Math.max(height, rest.height)}px`;
     }
 
+    // The fixed selection picker can stay open while the document scrolls.
     function onScroll() {
-      if (activeId || controls.childElementCount) place();
+      if (controls.childElementCount) place();
     }
 
     const sizes = new ResizeObserver(place);
@@ -88,6 +89,7 @@ export function CommentRail({ host, dialog, actions, threads, activeId, onOpen }
     changes.observe(controls, { childList: true, subtree: true, attributes: true, attributeFilter: ["style"] });
     window.addEventListener("resize", place);
     window.addEventListener("scroll", onScroll, { passive: true });
+    window.visualViewport?.addEventListener("resize", place);
     place();
     // Native close cannot restore focus to the preview until it is visible again.
     if (!activeId && opener.current) {
@@ -99,6 +101,7 @@ export function CommentRail({ host, dialog, actions, threads, activeId, onOpen }
       changes.disconnect();
       window.removeEventListener("resize", place);
       window.removeEventListener("scroll", onScroll);
+      window.visualViewport?.removeEventListener("resize", place);
     };
   }, [host, dialog, actions, threads, activeId]);
 

@@ -172,6 +172,11 @@ main.note-shell { padding-block: 1.5rem 3rem; }
   }
   .tap-select { min-width: 0; }
   .comment-rail { display: block; position: relative; }
+  /* Keep the page at its anchor while a modal thread grows or scrolls. */
+  html:has(.comment-sheet[data-reader-thread][open]) {
+    overflow-y: hidden;
+    scrollbar-gutter: stable;
+  }
   .comment-sheet[data-reader-thread] {
     /* Line up the text inside the dialog with the preview it replaces. */
     left: calc(var(--rail-start) - 17px);
@@ -529,7 +534,7 @@ main.note-shell { padding-block: 1.5rem 3rem; }
 .selection-bar { position: fixed; left: 0; right: 0; z-index: 21; display: flex; align-items: center; min-height: 64px; padding: 0 12px env(safe-area-inset-bottom); border-top: 1px solid var(--rule-ink); background: var(--background); color: var(--foreground); }
 .selection-bar .selection-action { font-size: var(--text-xl); }
 .selection-bar-spacer { flex: 1; }
-body:has(.selection-group, .selection-bar) .scroll-actions { visibility: hidden; pointer-events: none; }
+body:has(.selection-group, .selection-bar, .comment-sheet[open]) .scroll-actions { visibility: hidden; pointer-events: none; }
 .emoji-picker-panel { position: fixed; z-index: 22; max-width: calc(100vw - 16px); border: 1px solid var(--rule-ink); border-radius: 0; }
 .emoji-reactor-error { position: fixed; z-index: 22; max-width: 272px; padding: 8px 0 0; border-top: 2px solid var(--danger); background: var(--background); color: var(--danger); font-size: var(--text-xs); }
 .comment-compose textarea { flex: 1; min-width: 0; min-height: 56px; max-height: 120px; padding: 16px 0; resize: vertical; outline: none; border: 0; border-bottom: 1px solid var(--hairline); border-radius: 0; font-size: var(--text-base); line-height: var(--text-base--line-height); background: transparent; color: var(--foreground); }
