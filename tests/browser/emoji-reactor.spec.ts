@@ -44,6 +44,7 @@ test("selection separates compact emoji reactions from the written comment compo
   await page.setViewportSize(viewport);
   await expect.poll(async () => (await picker.boundingBox())!.height).toBe(fullHeight);
   await match.click();
+  await expect(page.getByRole("button", { name: "Comments (1 open)" })).toBeVisible();
   await expect(page.getByRole("dialog")).not.toBeVisible();
   let snapshot = await (await request.get(`/api/comments?key=${key}`)).json();
   expect(snapshot.comments[0].messages[0].text).toMatch(/[🦕🦖]/u);
