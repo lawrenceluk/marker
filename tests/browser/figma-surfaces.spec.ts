@@ -141,7 +141,9 @@ async function suite(page: Page, scheme: "light" | "dark", rows: Row[], fixtures
   stroke("bottom rule", 2, figma.Header.bottom, header);
   for (const button of await nav.getByRole("button").all()) {
     const b = await read(button);
-    num(`${await button.getAttribute("aria-label")} size`, figma.Header.button, Math.max(b.width, b.height));
+    const label = await button.getAttribute("aria-label");
+    num(`${label} width`, figma.Header.button, b.width);
+    num(`${label} height`, figma.Header.button, b.height);
   }
   surface = "Badge";
   const comments = nav.getByRole("button", { name: /^Comments/ });

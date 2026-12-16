@@ -6,6 +6,17 @@ const content = `# Title
 
 Body with *emphasis*, \`inline code\` and a long link [https://example.com/a/really/long/path/that/keeps/going/and/going?with=query](https://example.com/a).
 
+## Two
+
+### Three
+
+- A list item
+- Another one
+
+| Cost | Count |
+| --- | --- |
+| $100 | 4 |
+
 #### Four
 
 ##### Five
@@ -62,6 +73,17 @@ for (const colorScheme of ["light", "dark"] as const) {
           thickness: css(".prose p a").textDecorationThickness,
         },
         page: getComputedStyle(document.body).backgroundColor,
+        rhythm: [
+          css(".prose p").lineHeight, css(".prose p").marginBottom,
+          css(".prose h2").marginTop, css(".prose h3").marginTop,
+          css(".prose h4").marginTop, css(".prose li").marginBottom,
+          css(".prose-table").marginTop, css(".prose .code-block").marginBottom,
+        ],
+        headingWrap: css(".prose h1").textWrap,
+        quoteRule: [css(".prose blockquote").borderLeftWidth, css(".prose blockquote").borderLeftColor],
+        marker: getComputedStyle(document.querySelector(".prose li")!, "::marker").color,
+        digits: css(".prose table").fontVariantNumeric,
+        codeCorners: css(".prose pre").borderRadius,
         quote: pick(".prose blockquote"),
         quoteCodeStyle: css(".prose blockquote code").fontStyle,
         realItalic: [...document.fonts].some(face => face.style === "italic" && face.status === "loaded"),
@@ -69,9 +91,15 @@ for (const colorScheme of ["light", "dark"] as const) {
     });
 
     expect(styles.sizes.filter(size => !SCALE.includes(size))).toEqual([]);
-    expect([styles.h4.size, styles.h5.size, styles.h6.size]).toEqual(["16px", "14px", "14px"]);
+    expect([styles.h4.size, styles.h5.size, styles.h6.size]).toEqual(["14px", "14px", "14px"]);
     expect([styles.h4.weight, styles.h5.weight, styles.h6.weight]).toEqual(["600", "600", "600"]);
-    // The system has no separate H6: it renders exactly like H5.
+    expect(styles.rhythm).toEqual(["26px", "19.5px", "39px", "13px", "26px", "6.5px", "26px", "26px"]);
+    expect(styles.headingWrap).toContain("balance");
+    expect(styles.quoteRule).toEqual(["1px", styles.p.color]);
+    expect(styles.marker).toBe(styles.quote.color);
+    expect(styles.digits).toBe("tabular-nums");
+    expect(styles.codeCorners).toBe("0px");
+    expect([styles.preCode.size, styles.preCode.lineHeight]).toEqual(["14px", "22px"]);
     expect(styles.h6.color).toBe(styles.h5.color);
     for (const code of [styles.inlineCode, styles.preCode]) expect(code.family).toMatch(/^"?Geist Mono/);
     expect(luminance(styles.pre.background, styles.page) > luminance(styles.pre.color)).toBe(colorScheme === "light");

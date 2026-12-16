@@ -3,7 +3,8 @@
     "fileKey": "Ov96GbFnYeWrUXw7Olvyn7",
     "page": "Components (new)",
     "exportedAt": "2026-10-13",
-    "note": "Surface node properties exported from Figma via the Figma MCP (List, ListRow, Menu, MenuRow, Switch, Badge, UpdateNudge, Header, CommentSheet, CommentRow, Banner). Colours are Figma variable names, type is Figma text styles; graded live by tests/browser/figma-surfaces.spec.ts."
+    "note": "Surface node properties exported from Figma via the Figma MCP (List, ListRow, Menu, MenuRow, Switch, Badge, UpdateNudge, Header, CommentSheet, CommentRow, Banner). Colours are Figma variable names, type is Figma text styles; graded live by tests/browser/figma-surfaces.spec.ts.",
+    "review": "2026-12-16 Marker reading review overrides the exported Header height and bottom rule. The icon targets remain 48px."
   },
   "List": {
     "top": {
@@ -147,11 +148,8 @@
     }
   },
   "Header": {
-    "height": 64,
-    "bottom": {
-      "token": "rule/hair",
-      "width": 1
-    },
+    "height": 48,
+    "bottom": null,
     "button": 48
   },
   "CommentSheet": {

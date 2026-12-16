@@ -34,6 +34,13 @@
   --anchor-rule: rgb(202 138 4 / 0.5);
   --lightbox: rgb(30 27 24 / 0.94); /* behind the lightbox image */
 
+  /* The same measure and page inset apply to the reader, editor, Home and folders. */
+  --measure: 37.5rem;
+  --page-inset: 1rem;
+  --column-width: min(var(--measure), 100% - 2 * var(--page-inset));
+  --column-center: 50%;
+  --prose-line: 1.625rem; /* One 26px body line sets the rhythm for Markdown blocks. */
+
   /* Motion (Figma "Foundations / Motion"). */
   --duration-quick: 150ms;
   --duration-fast: 250ms;
@@ -131,69 +138,133 @@ body {
   outline-color: var(--focus-ring);
 }
 
+.note-shell {
+  width: var(--column-width);
+  margin-inline: auto;
+  overflow-wrap: break-word;
+}
+
+main.note-shell { padding-block: 1.5rem 3rem; }
+.home-intro { text-align: center; }
+
+/* Collapse the initial heading gap with the toolbar or byline on both sides of
+ * the breakpoint. A grid item's own margins can't collapse outside the grid. */
+.note-body:has(.prose > :is(h1, h2, h3, h4, h5, h6):first-child) { margin-top: var(--prose-line); }
+.prose > :first-child { margin-top: 0; }
+.comment-rail { display: none; }
+
+/* Keep the reading edge fixed whether a note has zero threads or a hundred. */
+@media screen and (min-width: 1120px) {
+  :root {
+    --column-start: clamp(2.5rem, 6.667vw, 6rem);
+    --rail-gap: 72px;
+    --rail-width: 320px;
+    --rail-start: calc(var(--column-start) + var(--column-width) + var(--rail-gap));
+    --column-width: min(var(--measure), 100vw - var(--column-start) - var(--rail-gap) - var(--rail-width) - 48px);
+    --column-center: calc(var(--column-start) + var(--column-width) / 2);
+  }
+
+  .note-shell { margin-inline: var(--column-start) 0; }
+  .home-intro { text-align: start; }
+  .note-body {
+    display: grid;
+    grid-template-columns: 100% var(--rail-width);
+    column-gap: var(--rail-gap);
+    align-items: start;
+  }
+  .tap-select { min-width: 0; }
+  .comment-rail { display: block; position: relative; }
+  /* Keep the page at its anchor while a modal thread grows or scrolls. */
+  html:has(.comment-sheet[data-reader-thread][open]) {
+    overflow-y: hidden;
+    scrollbar-gutter: stable;
+  }
+  .comment-sheet[data-reader-thread] {
+    /* Line up the text inside the dialog with the preview it replaces. */
+    left: calc(var(--rail-start) - 17px);
+    top: var(--rail-y, var(--comment-y));
+    width: calc(var(--rail-width) + 34px);
+    /* Short landscape touchscreens can also match the bottom sheet rules. */
+    transform: none;
+    border-width: 1px;
+  }
+  .comment-sheet[data-reader-thread]::backdrop { background: transparent; }
+}
+
+.rail-card {
+  position: absolute;
+  inset-inline: 0;
+  visibility: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--hairline);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--duration-quick) var(--ease-out);
+}
+
+.rail-card:is(:hover, :focus-visible) { border-top-color: var(--rule-ink); }
+.rail-card:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 4px; }
+.rail-message .comment-author { display: block; }
+.rail-message .comment-text {
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.rail-more { font-family: var(--font-mono); font-size: var(--text-xs); line-height: 18px; color: var(--muted); }
+
 /* Metadata is separate from prose so YAML cannot become a Markdown heading. */
 .metadata-content pre { font-size: inherit; white-space: pre-wrap; margin-top: 0.5rem; }
 @media (max-width: 480px) { .metadata-field .metadata-field { display: block; } }
 
 /* Markdown prose styling */
 .prose {
-  line-height: 1.6;
+  line-height: var(--prose-line);
   color: var(--foreground);
-  overflow-wrap: break-word;
-  word-wrap: break-word;
 }
 
-/*
- * Heading ladder: H1 2xl/700, H2 xl/600, H3 lg/600, H4 base/600, H5 and H6
- * sm/600 (the system has no separate H6). UI page titles (<h1> on Home and /c)
- * use the H1 style.
- */
+.page-title,
+.prose :is(h1, h2, h3, h4, h5, h6) {
+  text-wrap: balance;
+}
+
+.page-title,
 .prose h1 {
-  font-size: var(--text-2xl);
-  font-weight: 700;
-  margin-top: 2rem;
-  margin-bottom: 1rem;
-  line-height: var(--text-2xl--line-height);
-}
-
-.prose h2 {
   font-size: var(--text-xl);
-  font-weight: 600;
-  margin-top: 1.75rem;
-  margin-bottom: 0.75rem;
+  font-weight: 700;
   line-height: var(--text-xl--line-height);
 }
 
-.prose h3 {
+.prose h1 { margin-top: var(--prose-line); }
+.prose :is(h1, p, ul, ol, blockquote) { margin-bottom: calc(0.75 * var(--prose-line)); }
+
+.prose :is(h2, h3, h4, h5, h6) {
+  font-weight: 600;
+  margin-block: var(--prose-line) calc(0.25 * var(--prose-line));
+}
+
+.prose h2 {
   font-size: var(--text-lg);
-  font-weight: 600;
-  margin-top: 1.5rem;
-  margin-bottom: 0.5rem;
   line-height: var(--text-lg--line-height);
+  margin-block: calc(1.5 * var(--prose-line)) calc(0.5 * var(--prose-line));
 }
 
-.prose h4,
-.prose h5,
-.prose h6 {
-  font-weight: 600;
-  margin-top: 1.25rem;
-  margin-bottom: 0.5rem;
-}
+.prose h3 { font-size: var(--text-base); }
 
-.prose h4 {
-  font-size: var(--text-base);
-  line-height: var(--text-base--line-height);
-}
-
-.prose h5,
-.prose h6 {
+.prose :is(h4, h5, h6) {
   font-size: var(--text-sm);
   line-height: var(--text-sm--line-height);
 }
 
-.prose p {
-  margin-bottom: 1.25rem;
-  line-height: 1.6;
+.prose :is(h1, h2, h3, h4, h5) + :is(h2, h3, h4, h5, h6) {
+  margin-top: calc(0.5 * var(--prose-line));
+}
+
+.prose :is(.prose-table, .code-block, .note-embed, .reaction-ask) {
+  margin-block: var(--prose-line);
 }
 
 .prose :is(em, i, cite, blockquote) {
@@ -220,8 +291,7 @@ body {
 .prose code {
   background: var(--code-background);
   color: var(--code-foreground);
-  padding: 0.2rem 0.4rem;
-  border-radius: 0.25rem;
+  padding: 0.1rem 0.3rem;
   font-size: 0.875em;
   font-family: var(--font-mono);
   /* Geist Mono has no italic; inside quotes and emphasis it would be synthesised. */
@@ -231,10 +301,10 @@ body {
 .prose pre {
   background: var(--code-background);
   color: var(--code-foreground);
-  padding: 1rem;
-  border-radius: 0.5rem;
+  padding: calc(0.75 * var(--prose-line)) 1rem;
+  font-size: var(--text-sm);
+  line-height: 1.375rem;
   overflow-x: auto;
-  margin-bottom: 1.25rem;
 }
 
 /*
@@ -242,8 +312,7 @@ body {
  * scrolling <pre>, so a wide block scrolls under it. Quiet until the block is hovered or focused
  * on desktop; always shown where there is no hover.
  */
-.prose .code-block { position: relative; margin-bottom: 1.25rem; }
-.prose .code-block > pre { margin-bottom: 0; }
+.prose .code-block { position: relative; }
 .code-copy { position: absolute; top: 0.5rem; right: 0.5rem; display: inline-flex; align-items: center; gap: 0.25rem; height: 1.75rem; padding: 0 0.5rem; border: 1px solid var(--hairline); border-radius: 999px; background: color-mix(in srgb, var(--background) 92%, transparent); color: var(--muted); font-family: var(--font-sans); font-size: var(--text-xs); line-height: 1; cursor: pointer; user-select: none; -webkit-user-select: none; opacity: 0; transition: opacity var(--duration-quick) var(--ease-out), color var(--duration-quick) var(--ease-out); }
 .code-block:is(:hover, :focus-within) .code-copy, .code-copy[data-copy-status="copied"], .code-copy[data-copy-status="failed"] { opacity: 1; }
 .code-copy:hover { color: var(--foreground); border-color: var(--rule-ink); }
@@ -254,28 +323,17 @@ body {
 @media print { .code-copy { display: none; } }
 
 .prose pre code {
+  font-size: inherit;
   background: transparent;
   padding: 0;
   color: inherit;
 }
 
-.prose ul,
-.prose ol {
-  padding-left: 1.5rem;
-  margin-bottom: 1.25rem;
-}
-
-.prose ul {
-  list-style-type: disc;
-}
-
-.prose ol {
-  list-style-type: decimal;
-}
-
-.prose li {
-  margin-bottom: 0.5rem;
-}
+.prose :is(ul, ol) { padding-left: 1.5rem; }
+.prose ul { list-style-type: disc; }
+.prose ol { list-style-type: decimal; }
+.prose li { margin-bottom: calc(0.25 * var(--prose-line)); }
+.prose li::marker { color: var(--muted); }
 
 .prose .reaction-task { list-style: none; margin-left: -1.5rem; }
 .reaction-task-label { display: flex; align-items: flex-start; gap: 0.7rem; min-height: 2.75rem; cursor: pointer; }
@@ -286,7 +344,7 @@ body {
 .reaction-task-control input:checked + svg { opacity: 1; }
 .reaction-task-control input:focus-visible { outline: 2px solid var(--foreground); outline-offset: 3px; }
 .reaction-task-label span { min-width: 0; }
-.reaction-ask { border: 0; padding: 0; margin: 1.5rem 0; background: transparent; }
+.reaction-ask { border: 0; padding: 0; background: transparent; }
 .reaction-ask legend { font-weight: 500; font-size: var(--text-base); line-height: var(--text-base--line-height); padding: 0; margin-bottom: 12px; }
 .reaction-options { display: flex; flex-wrap: wrap; gap: 8px; }
 .reaction-option { appearance: none; display: inline-flex; align-items: center; height: 32px; padding: 0 12px; border: 1px solid var(--hairline); border-radius: 999px; background: transparent; color: var(--foreground); font-size: var(--text-xs); line-height: 18px; transition: border-color var(--duration-quick) var(--ease-out); }
@@ -303,24 +361,23 @@ body {
 .reaction-status p button { text-decoration: underline; }
 
 .prose blockquote {
-  border-left: 4px solid var(--hairline);
+  border-left: 1px solid var(--rule-ink);
   padding-left: 1rem;
   color: var(--muted);
   font-style: italic;
-  margin-bottom: 1.25rem;
 }
 
 .prose hr {
   border: none;
   border-top: 1px solid var(--hairline);
-  margin: 2rem 0;
+  margin: calc(1.5 * var(--prose-line)) 0;
 }
 
 /*
  * Tables (docs/typography.md, "Tables"; Figma TableRow and TableRecord). Rules, not boxes: a 1px
  * ink rule on top, a hairline under every row, no vertical rules, no header fill. Cells are
  * top-aligned and columns are separated by a gap. The .prose-table wrapper is the container: on
- * a column narrower than 640px the grid takes the phone density, a prose table (app/lib/
+ * a column narrower than the full measure the grid takes the phone density, a prose table (app/lib/
  * tableShape.ts) stacks into records, and a grid that still doesn't fit scrolls sideways, out to
  * the screen edge, fading at the edge while there is more to see.
  */
@@ -328,11 +385,11 @@ body {
 
 .prose-table {
   container: prose-table / inline-size;
-  margin-bottom: 1.25rem;
   overflow-x: auto;
 }
 
 .prose table {
+  font-variant-numeric: tabular-nums;
   width: 100%;
   border-collapse: collapse;
   border-top: 1px solid var(--rule-ink);
@@ -354,8 +411,8 @@ body {
  */
 .prose :is(th, td) a { overflow-wrap: break-word; hyphens: manual; }
 
-@media (max-width: 767px) {
-  .prose-table[data-shape="grid"] { margin-right: -16px; padding-right: 16px; }
+@media (width < 39.5rem) {
+  .prose-table[data-shape="grid"] { margin-right: calc(-1 * var(--page-inset)); padding-right: var(--page-inset); }
 }
 
 @supports (animation-timeline: scroll()) {
@@ -367,7 +424,7 @@ body {
   @keyframes table-edge { from, 95% { --table-edge: 32px; } to { --table-edge: 0px; } }
 }
 
-@container prose-table (width < 640px) {
+@container prose-table (width < 37.5rem) {
   .prose :is(th, td) { padding: 8px 12px 8px 0; font-size: var(--text-sm); line-height: 20px; }
   .prose td { line-height: 22.75px; }
 
@@ -377,7 +434,7 @@ body {
   .prose-table[data-shape="prose"] tr { display: flex; flex-direction: column; gap: 12px; padding: 16px 0; border-bottom: 1px solid var(--hairline); }
   /* A record has the full column, so its words never need hyphens. */
   .prose-table[data-shape="prose"] td { padding: 0; border: 0; hyphens: manual; }
-  .prose-table[data-shape="prose"] td:first-child { font-size: var(--text-base); line-height: 25.6px; font-weight: 600; }
+  .prose-table[data-shape="prose"] td:first-child { font-size: var(--text-base); line-height: var(--prose-line); font-weight: 600; }
   .prose-table[data-shape="prose"] td:not(:first-child):empty { display: none; }
   .prose-table[data-shape="prose"] td:not(:first-child)::before {
     content: attr(data-label);
@@ -396,7 +453,7 @@ body {
 .note-image-frame .image-review-pin { pointer-events: none; }
 .note-image img { display: block; max-width: 100%; max-height: 80vh; height: auto; border-radius: 0.5rem; }
 .note-image:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; border-radius: 0.5rem; }
-.note-image-placeholder { display: inline-flex; align-items: center; gap: 0.5rem; max-width: 100%; padding: 0.6rem 0.85rem; border: 1px dashed var(--hairline); border-radius: 0.6rem; font-size: var(--text-xs); color: color-mix(in srgb, var(--foreground) 55%, transparent); overflow-wrap: anywhere; }
+.note-image-placeholder { display: inline-flex; align-items: center; gap: 0.5rem; max-width: 100%; padding: 0.6rem 0.85rem; border: 1px dashed var(--hairline); border-radius: 0.6rem; font-size: var(--text-xs); line-height: 1.6; color: color-mix(in srgb, var(--foreground) 55%, transparent); overflow-wrap: anywhere; }
 .note-image-placeholder svg { width: 1.1rem; height: 1.1rem; flex: none; }
 .note-lightbox { max-width: 100vw; max-height: 100dvh; width: 100vw; height: 100dvh; margin: 0; padding: max(1rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right)) max(1rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left)); border: 0; background: transparent; cursor: zoom-out; }
 .note-lightbox[open] { display: flex; align-items: center; justify-content: center; }
@@ -406,7 +463,7 @@ body {
 .note-lightbox-close:focus-visible { outline: 2px solid var(--on-slab); outline-offset: -2px; }
 
 /* Embeds (docs/embeds.md): a plate between two hairlines, square, no box, never red. */
-.note-embed { display: block; margin: 1.5rem 0; }
+.note-embed { display: block; }
 .note-embed-plate { position: relative; display: block; box-sizing: content-box; width: 100%; min-height: 120px; max-height: 2000px; overflow: hidden; border-block: 1px solid var(--hairline); background: var(--background); user-select: none; transition: height var(--duration-fast) var(--ease-out); }
 .note-embed-plate[data-mode="dialog"] { height: 100%; max-height: none; border: 0; }
 .note-embed-plate iframe { position: absolute; inset: 0; display: block; width: 100%; height: 100%; border: 0; background: transparent; color-scheme: normal; opacity: 0; }
@@ -483,7 +540,7 @@ body {
 .selection-bar { position: fixed; left: 0; right: 0; z-index: 21; display: flex; align-items: center; min-height: 64px; padding: 0 12px env(safe-area-inset-bottom); border-top: 1px solid var(--rule-ink); background: var(--background); color: var(--foreground); }
 .selection-bar .selection-action { font-size: var(--text-xl); }
 .selection-bar-spacer { flex: 1; }
-body:has(.selection-group, .selection-bar) .scroll-actions { visibility: hidden; pointer-events: none; }
+body:has(.selection-group, .selection-bar, .comment-sheet[open]) .scroll-actions { visibility: hidden; pointer-events: none; }
 .emoji-picker-panel { position: fixed; z-index: 22; max-width: calc(100vw - 16px); border: 1px solid var(--rule-ink); border-radius: 0; }
 .emoji-reactor-error { position: fixed; z-index: 22; max-width: 272px; padding: 8px 0 0; border-top: 2px solid var(--danger); background: var(--background); color: var(--danger); font-size: var(--text-xs); }
 .comment-compose textarea { flex: 1; min-width: 0; min-height: 56px; max-height: 120px; padding: 16px 0; resize: vertical; outline: none; border: 0; border-bottom: 1px solid var(--hairline); border-radius: 0; font-size: var(--text-base); line-height: var(--text-base--line-height); background: transparent; color: var(--foreground); }
@@ -509,10 +566,10 @@ body:has(.selection-group, .selection-bar) .scroll-actions { visibility: hidden;
 }
 @media (hover: none) { .comment-icon > span[aria-hidden="true"], .comment-selection > span[aria-hidden="true"], .emoji-selection > span[aria-hidden="true"] { display: none; } }
 
-/* 64px including the hairline, as in Figma, where the stroke sits inside the bar. */
-.note-toolbar { display: flex; flex-wrap: nowrap; align-items: center; gap: 0; min-height: 64px; margin-bottom: 24px; padding: 8px 0 7px; border-bottom: 1px solid var(--hairline); }
+/* A 20px glyph sits 14px inside its 48px target. Align the glyph with the prose. */
+.note-toolbar { display: flex; align-items: center; min-height: 3rem; margin: 0 -0.875rem 1rem; }
 .note-toolbar > :last-child:not(:first-child) { margin-left: auto; }
-.toolbar-menu { position: fixed; inset: auto; margin: 0; width: 224px; max-width: calc(100vw - 16px); padding: 8px 0; border: 1px solid var(--rule-ink); border-radius: 0; color: var(--foreground); background: var(--background); }
+.toolbar-menu { position: fixed; inset: auto; margin: 0; width: 224px; max-width: calc(100vw - 16px); max-height: calc(100dvh - 16px); overflow-y: auto; padding: 8px 0; border: 1px solid var(--rule-ink); border-radius: 0; color: var(--foreground); background: var(--background); }
 .toolbar-menu-item { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 40px; padding: 0 16px; border-radius: 0; font-size: var(--text-sm); line-height: var(--text-sm--line-height); text-align: left; color: var(--foreground); }
 .toolbar-menu-item > svg { flex: none; width: 16px; height: 16px; color: var(--muted); transition: color var(--duration-quick) var(--ease-out); }
 .toolbar-menu-item[data-armed] { color: var(--danger); }
@@ -594,7 +651,7 @@ body:has(.selection-group, .selection-bar) .scroll-actions { visibility: hidden;
  * The byline (Figma Note "byline" and BylineMetadata): folder, tags, then front matter. Values
  * read inline in Mono/Meta; "N more" opens every field as a key/value list ruled like a table.
  */
-.byline-block { margin: 0 0 1rem; }
+.byline-block { margin-bottom: 0.5rem; }
 .note-creator { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 12px; font-size: var(--text-sm); line-height: var(--text-sm--line-height); color: var(--muted); }
 .byline-folder { color: var(--foreground); font-weight: 400; }
 a.byline-folder { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 0.2em; }
@@ -623,7 +680,7 @@ a.byline-folder:hover { text-decoration-thickness: 2px; }
 .note-toolbar > .preview-tag + :last-child { margin-left: 0; }
 
 /* Minimal toast when another tab overwrote the session cookie. */
-.note-toast { position: fixed; z-index: 60; left: 50%; bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); display: flex; align-items: center; gap: 12px; max-width: min(24rem, calc(100vw - 2rem)); padding: 10px 12px 10px 14px; border-radius: 0; border: 1px solid var(--ink); background: var(--background); box-shadow: none; font-size: var(--text-sm); }
+.note-toast { position: fixed; z-index: 60; left: var(--column-center); bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); display: flex; align-items: center; gap: 12px; max-width: min(24rem, calc(100vw - 2rem)); padding: 10px 12px 10px 14px; border-radius: 0; border: 1px solid var(--rule-ink); background: var(--background); box-shadow: none; font-size: var(--text-sm); }
 .note-toast-message { margin: 0; flex: 1; }
 .note-toast-pill { flex: none; display: inline-flex; align-items: center; justify-content: center; height: 2rem; padding: 0 14px; border: 1px solid var(--hairline); border-radius: 999px; background: var(--slab); color: var(--on-slab); font-size: var(--text-sm); cursor: pointer; }
 .note-toast-pill:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }

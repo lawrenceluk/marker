@@ -225,11 +225,22 @@ test("on a phone the scroll arrows step aside while the page moves", async ({ pa
   await expect(page.locator(".prose-table").first()).toBeVisible();
   const arrows = page.locator(".scroll-actions");
   const opacity = () => arrows.evaluate(e => getComputedStyle(e).opacity);
-  await page.evaluate(() => window.scrollTo(0, 400));
+  await page.getByText("Closing paragraph 8.", { exact: true }).evaluate(el => el.scrollIntoView({ block: "start" }));
   await expect.poll(opacity, { timeout: 300 }).not.toBe("1");
   await expect(arrows).toHaveClass(/pointer-events-none/);
   await expect.poll(opacity, { timeout: 3000 }).toBe("1");
   await expect(page.getByRole("button", { name: "Scroll to top" })).toBeVisible();
+
+  // Park the last column behind the controls. It must stay readable and draggable
+  // even after the normal 700ms scroll-settle timer and 300ms fade have elapsed.
+  const grid = page.locator('.prose-table[data-shape="grid"]').last();
+  await grid.evaluate(el => window.scrollBy(0, el.getBoundingClientRect().top - innerHeight + 100));
+  await expect(arrows).toHaveClass(/pointer-events-none/);
+  await page.waitForTimeout(1150);
+  expect(await opacity()).toBe("0");
+  await expect(arrows).toHaveAttribute("inert", "");
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await expect.poll(opacity, { timeout: 3000 }).toBe("1");
 });
 
 test("on a wide screen the scroll arrows stay put while the page moves", async ({ page, request }, info) => {

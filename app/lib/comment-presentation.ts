@@ -10,6 +10,15 @@ export function plainQuote(source: string): string {
 }
 
 type Rect = { left: number; right: number; top: number; bottom: number };
+
+/** Clamp a rail thread or popover to the visible part of the page, including keyboard pans. */
+export function commentTop(preferred: number, height: number) {
+  const view = window.visualViewport;
+  const start = view?.offsetTop ?? 0;
+  const end = start + (view?.height ?? window.innerHeight);
+  return Math.max(start + 8, Math.min(preferred, end - height - 12));
+}
+
 /** Desktop: beside the last line. Touch: fit both actions clear of every line. */
 export function selectionBubble(
   rects: Rect[],

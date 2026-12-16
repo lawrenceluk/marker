@@ -22,7 +22,6 @@ import { bodyWithoutFrontMatter, FRONT_MATTER_HEADER, type DisplayFrontMatter } 
 import { AssetUrlsProvider, urlsFromAssets } from "./NoteImage";
 import { NoteToolbar } from "./NoteToolbar";
 import { RenameKey } from "./RenameKey";
-import { ScrollActions } from "./ScrollActions";
 import { NoteToast } from "./NoteToast";
 
 const DUPLICATE_ARRIVAL_FLAG = "marker:duplicate-arrival";
@@ -110,7 +109,8 @@ function NoteAppBody({
   const [rev, setRev] = useState<number | null>(
     initialNote?.rev ?? (initialKeyLabel ? 0 : null)
   );
-  const [forceOverwrite, setForceOverwrite] = useState(false);
+  // A second Save may replace only the revision the warning was about.
+  const [overwriteRev, setOverwriteRev] = useState<number | null>(null);
   const [assetUrls, setAssetUrls] = useState(initialAssetUrls);
   const [persist, setPersist] = useState(initialPersist);
   const [isTogglingPersist, setIsTogglingPersist] = useState(false);
@@ -260,6 +260,7 @@ function NoteAppBody({
   async function handleSave() {
     setIsSaving(true);
     setError(null);
+    setOverwriteRev(null);
 
     try {
       const res = await noteFetch("/api/content", {
@@ -267,7 +268,7 @@ function NoteAppBody({
         headers: { "Content-Type": "application/json", [FRONT_MATTER_HEADER]: "1" },
         body: JSON.stringify({
           content,
-          ...(forceOverwrite || rev === null ? {} : { if_rev: rev }),
+          if_rev: overwriteRev ?? rev ?? undefined,
         }),
       });
 
@@ -275,9 +276,9 @@ function NoteAppBody({
 
       if (isNoteSwitchedResponse(res.status, data)) return;
 
-      if (res.status === 409) {
-        if (Number.isSafeInteger(data.rev)) noticeRevision(data.rev as number);
-        setForceOverwrite(true);
+      if (res.status === 409 && typeof data.rev === "number" && Number.isSafeInteger(data.rev)) {
+        noticeRevision(data.rev);
+        setOverwriteRev(data.rev);
         setError(
           "This note changed elsewhere since you opened it. Saving again will overwrite that version."
         );
@@ -291,7 +292,6 @@ function NoteAppBody({
       if (content !== originalContent) setMetadata((data.front_matter as DisplayFrontMatter | null | undefined) ?? null);
       setOriginalContent(content);
       setRev(typeof data.rev === "number" ? data.rev : null);
-      setForceOverwrite(false);
       setIsNew(false);
       setAppState("viewing");
     } catch (err) {
@@ -302,6 +302,7 @@ function NoteAppBody({
   }
 
   function handleEdit() {
+    setError(null);
     setAppState("editing");
   }
 
@@ -320,7 +321,7 @@ function NoteAppBody({
       }
 
       setIsRenaming(false);
-      setForceOverwrite(false);
+      setOverwriteRev(null);
       setDeleteResetKey((k) => k + 1);
       setCreator(creatorFromResponse(data));
       setIsEditingTags(false);
@@ -352,6 +353,8 @@ function NoteAppBody({
   }
 
   function handleCancel() {
+    setError(null);
+    setOverwriteRev(null);
     setContent(originalContent);
     if (isNew && !originalContent) {
       void handleReset();
@@ -376,7 +379,7 @@ function NoteAppBody({
     setOriginalContent("");
     setResponses([]);
     setRev(null);
-    setForceOverwrite(false);
+    setOverwriteRev(null);
     setIsNew(false);
     setIsRenaming(false);
     setCreator(null);
@@ -437,7 +440,6 @@ function NoteAppBody({
       setOriginalContent("");
       setResponses([]);
       setRev(null);
-      setForceOverwrite(false);
       setIsNew(false);
       setIsRenaming(false);
       setCreator(null);
@@ -554,15 +556,8 @@ function NoteAppBody({
   return (
     <AssetUrlsProvider enabled={imagesEnabled} urls={assetUrls} embedShellUrl={initialEmbedShellUrl}>
     <div className="min-h-screen bg-background">
-      <main className="mx-auto max-w-3xl px-4 py-12">
-        {appState !== "viewing" && appState !== "idle" && (
-          <NoteToolbar
-            onHome={() => void handleReset()}
-            showNoteTools={false}
-          />
-        )}
-
-        {error && (
+      <main className="note-shell">
+        {appState !== "editing" && error && (
           <div role="alert" className="banner-error mb-6">
             {error}
           </div>
@@ -576,7 +571,6 @@ function NoteAppBody({
               commentsButton={commentsButton}
               key={deleteResetKey}
               onHome={() => void handleReset()}
-              showNoteTools
               persist={persist}
               shareUrl={
                 persist && rawKey && origin
@@ -594,6 +588,7 @@ function NoteAppBody({
               duplicateDisabled={isDuplicating || isDeleting || isReloading}
               content={content}
               onEdit={handleEdit}
+              editDisabled={isReloading}
               onDelete={handleDelete}
               deleteDisabled={isDeleting || isReloading || isDuplicating}
               onEditTags={creator?.hasCreator && creator.linked ? () => {
@@ -634,6 +629,7 @@ function NoteAppBody({
         {appState === "editing" && (
           <ContentEditor
             content={content}
+            saveError={error}
             onChange={setContent}
             onSave={handleSave}
             onCancel={handleCancel}
@@ -643,7 +639,6 @@ function NoteAppBody({
           />
         )}
       </main>
-      {appState !== "idle" && <ScrollActions />}
       {toast && (
         <NoteToast
           message={toast.message}

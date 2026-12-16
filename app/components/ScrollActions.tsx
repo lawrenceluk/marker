@@ -1,50 +1,67 @@
 "use client";
 
-import { useEffect, useState } from "react";
-
-/**
- * Where the arrows can sit over the note's column (a 736px column, a 16px gutter, the 48px
- * arrows 24px from the edge), they step aside while the page moves and return once it settles.
- */
-export const OVERLAP_QUERY = "(max-width: 879px)";
-export const SETTLE_MS = 700;
+import { useEffect, useRef, useState } from "react";
 import { ChevronUp, ChevronDown } from "lucide-react";
 import { ToolbarTooltip } from "./ToolbarButton";
 
+const SETTLE_MS = 700;
+
 export function ScrollActions() {
+  const actions = useRef<HTMLDivElement>(null);
   const [isAtTop, setIsAtTop] = useState(true);
   const [isAtBottom, setIsAtBottom] = useState(false);
-  const [isVisible, setIsVisible] = useState(false);
-  const [isMoving, setIsMoving] = useState(false);
+  const [hidden, setHidden] = useState(true);
 
   useEffect(() => {
-    const overlap = window.matchMedia(OVERLAP_QUERY);
+    const controls = actions.current!;
+    const reader = controls.closest(".note-body")!;
+    const rail = reader.querySelector(".comment-rail")!;
     let settle: ReturnType<typeof setTimeout> | undefined;
-    function handleScroll(event?: Event) {
-      if (event?.type === "scroll" && overlap.matches) {
-        setIsMoving(true);
-        clearTimeout(settle);
-        settle = setTimeout(() => setIsMoving(false), SETTLE_MS);
-      }
-      const scrollTop = window.scrollY || document.documentElement.scrollTop;
-      const scrollHeight = document.documentElement.scrollHeight;
-      const clientHeight = window.innerHeight;
+    let canOverlap = false;
 
-      const atTop = scrollTop < 10;
-      const atBottom = scrollHeight - scrollTop - clientHeight < 10;
-
-      setIsAtTop(atTop);
-      setIsAtBottom(atBottom);
-      setIsVisible(!atTop || !atBottom);
+    function updateEnds() {
+      setIsAtTop(window.scrollY < 10);
+      setIsAtBottom(document.documentElement.scrollHeight - window.scrollY - window.innerHeight < 10);
     }
 
-    handleScroll();
-    window.addEventListener("scroll", handleScroll, { passive: true });
-    window.addEventListener("resize", handleScroll, { passive: true });
+    // Only inspect individual tables and cards when the layout changes or
+    // scrolling settles. Use real bounds so zoom and the rail work alike.
+    function measure() {
+      updateEnds();
+      const box = controls.getBoundingClientRect();
+      canOverlap = Math.max(reader.getBoundingClientRect().right, rail.getBoundingClientRect().right) > box.left;
+      if (settle) return;
+      setHidden(canOverlap && Array.from(reader.querySelectorAll(".prose-table, .rail-card")).some(element => {
+        const rect = element.getBoundingClientRect();
+        return rect.right > box.left && rect.left < box.right && rect.top < box.bottom && rect.bottom > box.top
+          && getComputedStyle(element).visibility === "visible";
+      }));
+    }
 
+    function handleScroll() {
+      updateEnds();
+      if (!canOverlap) return;
+      setHidden(true);
+      clearTimeout(settle);
+      settle = setTimeout(() => {
+        settle = undefined;
+        measure();
+      }, SETTLE_MS);
+    }
+
+    measure();
+    const sizes = new ResizeObserver(measure);
+    for (const element of [controls, reader, rail, document.body]) sizes.observe(element);
+    // Closing a thread can restore a card under an arrow without resizing the rail.
+    const previews = new MutationObserver(measure);
+    previews.observe(rail, { subtree: true, childList: true, attributeFilter: ["style"] });
+    window.addEventListener("scroll", handleScroll, { passive: true });
+    window.addEventListener("resize", measure);
     return () => {
+      sizes.disconnect();
+      previews.disconnect();
       window.removeEventListener("scroll", handleScroll);
-      window.removeEventListener("resize", handleScroll);
+      window.removeEventListener("resize", measure);
       clearTimeout(settle);
     };
   }, []);
@@ -60,10 +77,13 @@ export function ScrollActions() {
     });
   }
 
+  const visible = !(isAtTop && isAtBottom) && !hidden;
   return (
     <div
+      ref={actions}
+      inert={!visible}
       className={`scroll-actions fixed bottom-6 right-6 z-50 flex flex-col gap-2 transition-opacity duration-300 ${
-        isVisible && !isMoving ? "opacity-100" : "opacity-0 pointer-events-none"
+        visible ? "opacity-100" : "opacity-0 pointer-events-none"
       }`}
     >
       {!isAtTop && (
@@ -73,7 +93,7 @@ export function ScrollActions() {
           aria-label="Scroll to top"
         >
           <ChevronUp size={20} />
-          <ToolbarTooltip label="Scroll to top" placement="above" />
+          <ToolbarTooltip label="Scroll to top" placement="above" align="end" />
         </button>
       )}
       {!isAtBottom && (
@@ -83,7 +103,7 @@ export function ScrollActions() {
           aria-label="Scroll to bottom"
         >
           <ChevronDown size={20} />
-          <ToolbarTooltip label="Scroll to bottom" placement="above" />
+          <ToolbarTooltip label="Scroll to bottom" placement="above" align="end" />
         </button>
       )}
     </div>

@@ -30,9 +30,21 @@ test("selection separates compact emoji reactions from the written comment compo
     window.dispatchEvent(new Event("scroll"));
   });
   await expect(page.getByPlaceholder("Search")).toBeVisible();
-  await page.getByPlaceholder("Search").fill("dinosaur");
-  await expect(page.getByRole("button", { name: /brachiosaurus|tyrannosaurus/i }).first()).toBeVisible();
-  await page.getByRole("button", { name: /brachiosaurus|tyrannosaurus/i }).first().click();
+  const viewport = page.viewportSize()!;
+  const picker = page.locator(".emoji-picker-panel");
+  const fullHeight = (await picker.boundingBox())!.height;
+  const search = page.getByPlaceholder("Search");
+  const match = page.getByRole("button", { name: /brachiosaurus|tyrannosaurus/i }).first();
+  await search.fill("dinosaur");
+  // The available height can change as the keyboard opens during a search.
+  await page.setViewportSize({ width: viewport.width, height: info.project.name === "iphone-webkit" ? 410 : 300 });
+  await expect.poll(async () => (await picker.boundingBox())!.height).toBeLessThan(fullHeight);
+  await expect(search).toHaveValue("dinosaur");
+  await expect(match).toBeVisible();
+  await page.setViewportSize(viewport);
+  await expect.poll(async () => (await picker.boundingBox())!.height).toBe(fullHeight);
+  await match.click();
+  await expect(page.getByRole("button", { name: "Comments (1 open)" })).toBeVisible();
   await expect(page.getByRole("dialog")).not.toBeVisible();
   let snapshot = await (await request.get(`/api/comments?key=${key}`)).json();
   expect(snapshot.comments[0].messages[0].text).toMatch(/[🦕🦖]/u);

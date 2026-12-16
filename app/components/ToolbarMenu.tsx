@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useRef, type ReactNode } from "react";
+import { useEffect, useId, useRef, type ReactNode } from "react";
 import { ToolbarButton } from "./ToolbarButton";
 
 export function closeMenu(button: HTMLElement) {
@@ -9,7 +9,7 @@ export function closeMenu(button: HTMLElement) {
 
 function positionMenu(menu: HTMLElement, triggerEl: HTMLElement) {
   const rect = triggerEl.getBoundingClientRect();
-  menu.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - 208))}px`;
+  menu.style.left = `${Math.max(8, Math.min(rect.left, document.documentElement.clientWidth - menu.offsetWidth - 8))}px`;
   const belowTop = rect.bottom + 8;
   const fitsBelow = belowTop + menu.offsetHeight <= window.innerHeight - 8;
   menu.style.top = fitsBelow
@@ -32,6 +32,15 @@ export function ToolbarMenu({ label, icon, children, triggerLabel, tooltipAlign,
   const id = useId();
   const panel = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    function reposition() {
+      if (trigger.current && panel.current?.matches(":popover-open")) {
+        positionMenu(panel.current, trigger.current);
+      }
+    }
+    window.addEventListener("resize", reposition);
+    return () => window.removeEventListener("resize", reposition);
+  }, []);
   return <div className={className}>
     <ToolbarButton label={label} aria-label={triggerLabel ?? label} tooltipAlign={tooltipAlign} popoverTarget={id} aria-haspopup="dialog" onClick={event => {
       trigger.current = event.currentTarget;

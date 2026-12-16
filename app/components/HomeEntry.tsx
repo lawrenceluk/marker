@@ -13,7 +13,7 @@ const RANDOMIZE_ATTEMPTS = 16;
 export function HomeEntry({ folders }: { folders?: FolderSummary[] }) {
   return (
     <div className="min-h-screen bg-background">
-      <main className="mx-auto max-w-3xl px-4 py-12">
+      <main className="note-shell">
         <HomeControls folders={folders} />
       </main>
     </div>

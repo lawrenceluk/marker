@@ -247,9 +247,13 @@ test("the frame fits margins that escape the body, shrinks to short content, and
   await request.post("/api/content", { data: { key, content: "# Size\n" } });
   const margins = await upload(request, key, "text/html", MARGINS);
   const short = await upload(request, key, "text/html", SHORT);
-  await request.post("/api/content", {
-    data: { key, content: `# Size\n\n![Short](marker-embed:${short.asset_id} "h=600")\n\n![Margins](marker-embed:${margins.asset_id} "h=120")\n` },
-  });
+  const markdown = `# Size\n\n![Short](marker-embed:${short.asset_id} "h=600")\n\n![Margins](marker-embed:${margins.asset_id} "h=120")\n\nAfter.`;
+  const saved = await request.post("/api/content", { data: { key, content: markdown } });
+  await expect(await request.post("/api/comments", {
+    data: { key, if_rev: (await saved.json()).rev, operations: [
+      { action: "create", start: markdown.indexOf("After."), end: markdown.length, text: "Below both embeds" },
+    ] },
+  })).toBeOK();
   await thirdParties(page);
   await page.goto(`/?key=${key}&persist=1`);
 
@@ -269,6 +273,15 @@ test("the frame fits margins that escape the body, shrinks to short content, and
     });
     return m.bottom <= m.viewport && m.scroll <= m.viewport;
   }, { message: "the trailing <pre> margin and the first child's top margin fit in the frame" }).toBe(true);
+
+  if (info.project.name === "chromium") {
+    const gap = () => page.evaluate(() => {
+      const preview = document.querySelector(".rail-card")?.getBoundingClientRect();
+      const mark = document.querySelector("mark")?.getBoundingClientRect();
+      return preview && mark ? Math.abs(preview.top - mark.top) : Infinity;
+    });
+    await expect.poll(gap).toBeLessThan(1);
+  }
 
   const { urls, embed_shell } = await (await request.get(`/api/assets/urls?key=${key}`)).json();
   await page.evaluate(src => {

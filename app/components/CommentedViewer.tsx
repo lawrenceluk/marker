@@ -12,10 +12,12 @@ import { flushSync } from "react-dom";
 import { Check, MessageCircle, MessageSquarePlus, Minus, Plus, RotateCcw, Search, Send, SmilePlus, X } from "lucide-react";
 import dynamic from "next/dynamic";
 
+import { CommentRail } from "./CommentRail";
+import { ScrollActions } from "./ScrollActions";
 import { ContentViewer, type ResponseChange } from "./ContentViewer";
 import { ToolbarButton, toolbarButtonClass } from "./ToolbarButton";
 import { SelectionActionButton } from "./SelectionActionButton";
-import { GROUP_HEIGHT, SELECTION_BAR_CLEARANCE, marginSpot, plainQuote, selectionBubble, selectionRevealScroll } from "../lib/comment-presentation";
+import { GROUP_HEIGHT, SELECTION_BAR_CLEARANCE, commentTop, marginSpot, plainQuote, selectionBubble, selectionRevealScroll } from "../lib/comment-presentation";
 import { selectSourceRange, sourceSelection, tapSourceOffset } from "../lib/comment-markup";
 import { adjacentSizeCandidate, heuristicRanking, tapCandidates, tapContext, type TapCandidate } from "../lib/tap-select";
 import type { CommentOperation, LocatedThread } from "../lib/comments";
@@ -55,7 +57,7 @@ type Selection = {
 /** Regions that own their taps; React events from the portaled lightbox still bubble here. */
 const TAP_IGNORE = ".note-image, .note-image-placeholder, .note-lightbox, .note-embed, .note-embed-dialog";
 
-function positionCommentSheet(sheet: HTMLDialogElement) {
+function positionCommentSheet(sheet: HTMLDialogElement, preferredTop: number) {
   const view = window.visualViewport;
   const height = view?.height ?? window.innerHeight;
   // The keyboard can shorten innerHeight while the fixed dialog's containing block stays tall.
@@ -64,6 +66,7 @@ function positionCommentSheet(sheet: HTMLDialogElement) {
   sheet.style.setProperty("--comment-view-left", `${view?.offsetLeft ?? 0}px`);
   sheet.style.setProperty("--comment-view-width", `${view?.width ?? window.innerWidth}px`);
   sheet.style.setProperty("--comment-viewport", `${height}px`);
+  sheet.style.setProperty("--comment-y", `${commentTop(preferredTop, sheet.offsetHeight)}px`);
 }
 
 export function CommentedViewer({
@@ -87,6 +90,7 @@ export function CommentedViewer({
 }) {
   const { noteFetch } = useNoteSession();
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
+  const [settledRev, setSettledRev] = useState<number>();
   const [selection, setSelection] = useState<Selection | null>(null);
   const selectionStart = selection?.start;
   const selectionEnd = selection?.end;
@@ -107,7 +111,7 @@ export function CommentedViewer({
   const [pinDraft, setPinDraft] = useState<ReviewPinDraft | null>(null);
   const [draft, setDraft] = useState("");
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [saving, setSaving] = useState(false);
   const writing = useRef(false);
   const [showResolved, setShowResolved] = useState(false);
   const [reactionDrafts, setReactionDrafts] = useState<Record<string, ResponseChange>>({});
@@ -118,8 +122,14 @@ export function CommentedViewer({
   const readVersion = useRef(0);
   const root = useRef<HTMLDivElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
+  const popoverTop = useRef(0);
+  const actions = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const currentSnapshot = snapshot?.rev === rev && snapshot.content === content ? snapshot : null;
+  // A new draft is fine during refresh. Its write must not invalidate the
+  // in-flight read that replaces the old snapshot and releases the rail.
+  const commentsPending = !currentSnapshot && settledRev !== rev;
+  const busy = saving || commentsPending;
   const threads = currentSnapshot?.comments ?? [];
   const thread = threads.find((t) => t.id === active);
   const reviewStamp = currentSnapshot?.review_note ? { rev, note: currentSnapshot.review_note } : null;
@@ -148,6 +158,8 @@ export function CommentedViewer({
       } catch (e) {
         if (!signal?.aborted && version === readVersion.current)
           setError((e as Error).message);
+      } finally {
+        if (!signal?.aborted && version === readVersion.current) setSettledRev(rev);
       }
     },
     [rev, onRevision, noteFetch],
@@ -388,7 +400,7 @@ export function CommentedViewer({
       const view = window.visualViewport;
       const bottom = view ? view.offsetTop + view.height : window.innerHeight;
       setVisualBottom(bottom);
-      if (dialog.current?.open) positionCommentSheet(dialog.current);
+      if (dialog.current?.open) positionCommentSheet(dialog.current, popoverTop.current);
       if (!emojiOpenRef.current && performance.now() >= revealUntil) hide();
     }
     function scroll() {
@@ -398,6 +410,10 @@ export function CommentedViewer({
       if (!emojiOpenRef.current) hide();
     }
     viewport();
+    const resize = new ResizeObserver(() => {
+      if (dialog.current?.open) positionCommentSheet(dialog.current, popoverTop.current);
+    });
+    resize.observe(dialog.current!);
     document.addEventListener("selectionchange", changed);
     document.addEventListener("pointerdown", pointerStart, true);
     document.addEventListener("pointerup", pointerEnd, true);
@@ -414,6 +430,7 @@ export function CommentedViewer({
     window.visualViewport?.addEventListener("resize", viewport);
     window.visualViewport?.addEventListener("scroll", viewport);
     return () => {
+      resize.disconnect();
       rankAbort.current?.abort();
       clearTimeout(timer);
       cancelAnimationFrame(frame);
@@ -519,7 +536,7 @@ export function CommentedViewer({
     if (next !== undefined) chooseAuto(next);
   }
 
-  function open(id: string, rect: { left: number; bottom: number }, pin: ReviewPinDraft | null = null) {
+  function open(id: string, rect: { left: number; bottom: number }, pin: ReviewPinDraft | null = null, fromLightbox = false) {
     emojiOpenRef.current = false;
     setEmojiOpen(false);
     rankAbort.current?.abort();
@@ -538,13 +555,11 @@ export function CommentedViewer({
       setShowEmojiPicker(false);
     });
     const sheet = dialog.current!;
-    positionCommentSheet(sheet);
+    sheet.toggleAttribute("data-reader-thread", id !== "list" && !pin && !fromLightbox);
+    popoverTop.current = rect.bottom + 8;
     if (!sheet.open) sheet.showModal();
     sheet.style.setProperty("--comment-x", `${rect.left}px`);
-    sheet.style.setProperty(
-      "--comment-y",
-      `${Math.max(8, Math.min(rect.bottom + 8, window.innerHeight - sheet.offsetHeight - 12))}px`,
-    );
+    positionCommentSheet(sheet, popoverTop.current);
     window.getSelection()?.removeAllRanges();
     if (id !== "list") input.current?.focus({ preventScroll: true });
   }
@@ -559,14 +574,14 @@ export function CommentedViewer({
       return fail("Note changed. Reopen the note before adding image marks.", true);
     writing.current = true;
     readVersion.current++;
-    setBusy(true);
+    setSaving(true);
     setError("");
     try {
       const response = await noteFetch("/api/comments", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          if_rev: stamp?.rev ?? snapshot?.rev ?? rev,
+          if_rev: stamp?.rev ?? rev,
           review_note: stamp?.note,
           operations: [operation],
         }),
@@ -599,7 +614,7 @@ export function CommentedViewer({
       return fail((e as Error).message);
     } finally {
       writing.current = false;
-      setBusy(false);
+      setSaving(false);
     }
   }
   function send() {
@@ -687,61 +702,66 @@ export function CommentedViewer({
           {error}
         </p>
       )}
-      <div
-        ref={root}
-        className="tap-select"
-        onMouseDownCapture={(e) => {
-          if ((e.target as HTMLElement).closest(TAP_IGNORE)) return;
-          if (!window.matchMedia("(pointer: coarse)").matches && e.detail >= 2) {
-            suppressDoubleClick.current = true;
-            e.preventDefault(); // The browser must not flash its native word selection.
-          }
-        }}
-        onDoubleClick={(e) => {
-          if ((e.target as HTMLElement).closest(TAP_IGNORE)) return;
-          if (!window.matchMedia("(pointer: coarse)").matches) {
-            e.preventDefault();
-            suppressDoubleClick.current = false;
-            void tapWord(e.clientX, e.clientY);
-          }
-        }}
-        onClick={(e) => {
-          if ((e.target as HTMLElement).closest(TAP_IGNORE)) { lastTouchTap.current = null; return; }
-          if (window.getSelection()?.toString()) { lastTouchTap.current = null; return; }
-          const mark = (e.target as HTMLElement).closest<HTMLElement>(
-            "[data-comments]",
-          );
-          if (mark) {
-            lastTouchTap.current = null;
-            open(mark.dataset.comments!.split(" ")[0], mark.getBoundingClientRect());
-            return;
-          }
-          if (!window.matchMedia("(pointer: coarse)").matches) return;
-          if ((e.target as HTMLElement).closest("a, button, input, textarea, select, [contenteditable], [role='button']")) {
-            lastTouchTap.current = null;
-            return;
-          }
-          const now = performance.now();
-          const previous = lastTouchTap.current;
-          const nearby = previous && now - previous.at <= 350 && now - previous.at >= 0 &&
-            Math.hypot(e.clientX - previous.x, e.clientY - previous.y) <= 25 &&
-            Math.abs(window.scrollX - previous.scrollX) <= 2 && Math.abs(window.scrollY - previous.scrollY) <= 2;
-          lastTouchTap.current = nearby ? null : { at: now, x: e.clientX, y: e.clientY, scrollX: window.scrollX, scrollY: window.scrollY };
-          if (nearby) { e.preventDefault(); void tapWord(e.clientX, e.clientY); }
-        }}
-      >
-        <ImageReviewContext.Provider value={{
-          stamp: reviewStamp,
-          busy: busy || reactionBusy,
-          ink: currentSnapshot?.image_review ?? [],
-          threads,
-          pendingPin: pinDraft,
-          draw: (stroke, stamp) => submit({ action: "draw", ...stroke }, stamp),
-          pin: (pin, rect) => open("new", rect, pin),
-          openThread: open,
-        }}>
-          <ContentViewer content={content} markdown={markdown} reactionBlocks={blocks} comments={threads} responses={visibleResponses} drafts={reactionDrafts} onReaction={changeReaction} onTextFocus={setReactionTextFocused} busy={!snapshot || snapshot.rev !== rev} />
-        </ImageReviewContext.Provider>
+      <div className="note-body">
+        <div
+          ref={root}
+          className="tap-select"
+          onMouseDownCapture={(e) => {
+            if ((e.target as HTMLElement).closest(TAP_IGNORE)) return;
+            if (!window.matchMedia("(pointer: coarse)").matches && e.detail >= 2) {
+              suppressDoubleClick.current = true;
+              e.preventDefault(); // The browser must not flash its native word selection.
+            }
+          }}
+          onDoubleClick={(e) => {
+            if ((e.target as HTMLElement).closest(TAP_IGNORE)) return;
+            if (!window.matchMedia("(pointer: coarse)").matches) {
+              e.preventDefault();
+              suppressDoubleClick.current = false;
+              void tapWord(e.clientX, e.clientY);
+            }
+          }}
+          onClick={(e) => {
+            if ((e.target as HTMLElement).closest(TAP_IGNORE)) { lastTouchTap.current = null; return; }
+            if (window.getSelection()?.toString()) { lastTouchTap.current = null; return; }
+            const mark = (e.target as HTMLElement).closest<HTMLElement>(
+              "[data-comments]",
+            );
+            if (mark) {
+              lastTouchTap.current = null;
+              open(mark.dataset.comments!.split(" ")[0], mark.getBoundingClientRect());
+              return;
+            }
+            if (!window.matchMedia("(pointer: coarse)").matches) return;
+            if ((e.target as HTMLElement).closest("a, button, input, textarea, select, [contenteditable], [role='button']")) {
+              lastTouchTap.current = null;
+              return;
+            }
+            const now = performance.now();
+            const previous = lastTouchTap.current;
+            const nearby = previous && now - previous.at <= 350 && now - previous.at >= 0 &&
+              Math.hypot(e.clientX - previous.x, e.clientY - previous.y) <= 25 &&
+              Math.abs(window.scrollX - previous.scrollX) <= 2 && Math.abs(window.scrollY - previous.scrollY) <= 2;
+            lastTouchTap.current = nearby ? null : { at: now, x: e.clientX, y: e.clientY, scrollX: window.scrollX, scrollY: window.scrollY };
+            if (nearby) { e.preventDefault(); void tapWord(e.clientX, e.clientY); }
+          }}
+        >
+          <ImageReviewContext.Provider value={{
+            stamp: reviewStamp,
+            busy: busy || reactionBusy,
+            ink: currentSnapshot?.image_review ?? [],
+            threads,
+            pendingPin: pinDraft,
+            draw: (stroke, stamp) => submit({ action: "draw", ...stroke }, stamp),
+            pin: (pin, rect) => open("new", rect, pin),
+            openThread: (id, rect) => open(id, rect, null, true),
+          }}>
+            <ContentViewer content={content} markdown={markdown} reactionBlocks={blocks} comments={threads} responses={visibleResponses} drafts={reactionDrafts} onReaction={changeReaction} onTextFocus={setReactionTextFocused} busy={!snapshot || snapshot.rev !== rev} />
+          </ImageReviewContext.Provider>
+        </div>
+        <CommentRail host={root} dialog={dialog} actions={actions} threads={threads}
+          pending={commentsPending} activeId={active} onOpen={open} />
+        <ScrollActions />
       </div>
       {/* Saving is silent on screen (screen readers still hear it); only a failure shows. */}
       {blocks.length > 0 && (reactionError
@@ -751,7 +771,7 @@ export function CommentedViewer({
           </div>
         : <span role="status" className="sr-only">{reactionBusy || Object.keys(reactionDrafts).length ? "Saving choices…" : "Choices saved"}</span>)}
       {pending && !active && <span className="tap-pending" role="status" aria-label="Choosing quote" style={{ left: pending.x, top: pending.y }} />}
-      {selection && !active && (() => {
+      <div ref={actions} className="contents">{selection && !active && (() => {
         // Figma SelectionGroup / ReactBar (desktop) and SelectionBar (phones): slab is what is
         // chosen and the one thing to do with it, so the selection's actions are slab too.
         const coarse = window.matchMedia("(pointer: coarse)").matches;
@@ -780,7 +800,7 @@ export function CommentedViewer({
             </button>;
         const emojis = <>
           {suggestedEmojis.map((emoji, index) => <button type="button" key={`${index}-${emoji}`} className="selection-action" disabled={busy} aria-label={`React with ${emoji}`} onClick={() => sendEmoji(emoji)}>{emoji}</button>)}
-          <button type="button" className="selection-action" aria-label="Search emoji" aria-expanded={showEmojiPicker} onClick={() => setShowEmojiPicker(value => !value)}><Search size={20} /></button>
+          <button type="button" className="selection-action" disabled={busy} aria-label="Search emoji" aria-expanded={showEmojiPicker} onClick={() => setShowEmojiPicker(value => !value)}><Search size={20} /></button>
         </>;
         const pickerWidth = Math.min(320, window.innerWidth - 16);
         if (coarse) {
@@ -820,7 +840,7 @@ export function CommentedViewer({
           </div>}
           {emojiOpen && error && <p className="emoji-reactor-error" role="alert" style={{ left: selection.x, top: below, maxWidth: 272 }}>{error}</p>}
         </>;
-      })()}
+      })()}</div>
       <dialog
         ref={dialog}
         className="comment-sheet"
@@ -887,6 +907,7 @@ export function CommentedViewer({
             <X size={20} />
           </ToolbarButton>
         </div>
+        {commentsPending && <p role="status" className="text-sm text-muted">Loading comments…</p>}
         {error && (
           <p role="alert" className="text-sm text-danger">
             {error}{" "}
@@ -929,7 +950,7 @@ export function CommentedViewer({
                   <span className="comment-body">{t.messages[0].text}</span>
                 </button>
               ))}
-            {!threads.filter((t) => showResolved || !t.resolved).length && (
+            {!commentsPending && !threads.filter((t) => showResolved || !t.resolved).length && (
               <p className="comment-empty">
                 {threads.length
                   ? "No open comments."

@@ -1,5 +1,5 @@
 import { test, expect, type Locator } from "@playwright/test";
-import { checkRevision } from "../helpers/api-url";
+import { checkRevision, pauseNextRequest } from "../helpers/api-url";
 
 async function activate(locator: Locator, touch: boolean) {
   if (touch) await locator.tap(); else await locator.click();
@@ -23,7 +23,11 @@ test("five actions fit one row; share and more preserve note actions", async ({ 
     expect(measured.every(Boolean)).toBe(true);
     boxes = measured as typeof boxes;
   }).toPass({ timeout: 10_000 });
-  expect(new Set(boxes.map(box => box!.y)).size).toBe(1);
+  expect(new Set(boxes.map(box => box.y))).toEqual(new Set([24]));
+  const title = (await page.locator(".prose h1").boundingBox())!;
+  const home = (await nav.locator("svg").first().boundingBox())!;
+  expect(home.x).toBeCloseTo(title.x);
+  expect(title.y - boxes[0].y - boxes[0].height).toBe(26);
   expect(boxes.at(-1)!.x + boxes.at(-1)!.width).toBeLessThanOrEqual(page.viewportSize()!.width);
   for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme });
@@ -50,6 +54,13 @@ test("five actions fit one row; share and more preserve note actions", async ({ 
   await activate(nav.getByRole("button", { name: "More", exact: true }), touch);
   const more = page.getByRole("dialog", { name: "More options" });
   await expect(more.getByRole("button", { name: "Open another note", exact: true })).toBeFocused();
+  const menu = (await more.boundingBox())!;
+  expect(menu.x).toBeGreaterThanOrEqual(8);
+  expect(menu.x + menu.width).toBeLessThanOrEqual(page.viewportSize()!.width - 8);
+  const originalSize = page.viewportSize()!;
+  await page.setViewportSize({ width: 320, height: 600 });
+  await expect.poll(async () => (await more.boundingBox())!.x + menu.width).toBeLessThanOrEqual(312);
+  await page.setViewportSize(originalSize);
   await expect(more.getByRole("button")).toHaveText(["Open another note", "Copy text", "Duplicate note", "Change key", "Delete note"]);
   for (const name of ["Open another note", "Copy text", "Duplicate note", "Change key", "Delete note"])
     await expect(more.getByRole("button", { name, exact: true }).locator("svg")).toHaveCount(1);
@@ -141,8 +152,18 @@ test("external revisions nudge without replacing text; drafts defer it and own w
     await page.emulateMedia({ colorScheme });
     await page.screenshot({ animations: "disabled", path: `test-results/nudge-${info.project.name}-${colorScheme}.png` });
   }
+  // A refresh must not open a window where the incoming result discards a new draft.
+  const release = await pauseNextRequest(page, "/api/content");
+  const edit = page.getByRole("button", { name: "Edit", exact: true });
   await activate(updated, touch);
+  try {
+    await expect(page.getByRole("button", { name: "Refreshing…" })).toBeVisible();
+    await expect(edit).toBeDisabled();
+  } finally {
+    release();
+  }
   await expect(page.locator(".prose")).toContainText("Added elsewhere.");
+  await expect(edit).toBeEnabled();
   await expect(page.getByRole("button", { name: "Comments (1 open)", exact: true })).toBeVisible();
   await activate(page.locator("mark"), touch);
   await page.getByLabel("Reply as You").fill("Keep my draft");
@@ -158,7 +179,7 @@ test("external revisions nudge without replacing text; drafts defer it and own w
   await activate(page.locator("mark"), touch);
   await page.getByLabel("Reply as You").fill("My own reply");
   await activate(page.getByRole("button", { name: "Send reply", exact: true }), touch);
-  await expect(page.getByText("My own reply", { exact: true })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Comment thread" }).getByText("My own reply", { exact: true })).toBeVisible();
   await activate(page.getByRole("button", { name: "Close", exact: true }), touch);
   await checkRevision(page);
   await expect(updated).toHaveCount(0);
@@ -197,14 +218,14 @@ test("the update pill is pinned at the top while scrolled, clear of the toolbar,
   expect(await updated.evaluate(el => getComputedStyle(el).fontSize)).toBe("14px");
   expect(top.height).toBeGreaterThanOrEqual(32);
 
-  // Scrolled to the bottom, it stays pinned near the top of the viewport and centered.
+  // Scrolled to the bottom, it stays pinned near the top and centered on the reading column.
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(500);
-  const viewport = page.viewportSize()!;
+  const column = (await page.locator(".prose").boundingBox())!;
   const pinned = (await updated.boundingBox())!;
   expect(pinned.y).toBeGreaterThanOrEqual(0);
   expect(pinned.y).toBeLessThanOrEqual(16);
-  expect(Math.abs(pinned.x + pinned.width / 2 - viewport.width / 2)).toBeLessThan(2);
+  expect(Math.abs(pinned.x + pinned.width / 2 - (column.x + column.width / 2))).toBeLessThan(2);
   await page.screenshot({ animations: "disabled", path: `test-results/nudge-sticky-${info.project.name}.png` });
 
   // It only covers its own box: text beside it is still the hit target, and scrolling still works.
