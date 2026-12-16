@@ -45,7 +45,7 @@ export function NoteToolbar({
       {commentsButton}
       <ToolbarButton label="Edit" onClick={onEdit}><Pencil size={18} /></ToolbarButton>
       <PreviewTag />
-      <ToolbarMenu label="More" icon={<Ellipsis size={18} />}>
+      <ToolbarMenu label="More" icon={<Ellipsis size={18} />} tooltipAlign="end">
         <button type="button" className="toolbar-menu-item" onClick={event => { closeMenu(event.currentTarget); onChangeKey?.(); }}><Search size={18} aria-hidden="true" />Open another note</button>
         <CopyButton text={content} label="Copy text" icon="with-label" className="toolbar-menu-item" />
         {onDuplicate && <button type="button" className="toolbar-menu-item" disabled={duplicateDisabled} onClick={event => { closeMenu(event.currentTarget); onDuplicate(); }}><CopyPlus size={18} aria-hidden="true" />Duplicate note</button>}

@@ -9,7 +9,7 @@ export function closeMenu(button: HTMLElement) {
 
 function positionMenu(menu: HTMLElement, triggerEl: HTMLElement) {
   const rect = triggerEl.getBoundingClientRect();
-  menu.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - 208))}px`;
+  menu.style.left = `${Math.max(8, Math.min(rect.left, document.documentElement.clientWidth - menu.offsetWidth - 8))}px`;
   const belowTop = rect.bottom + 8;
   const fitsBelow = belowTop + menu.offsetHeight <= window.innerHeight - 8;
   menu.style.top = fitsBelow
