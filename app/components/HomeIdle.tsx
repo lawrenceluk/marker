@@ -26,7 +26,7 @@ export function HomeIdle({
   return (
     <div className="flex flex-col gap-8">
       <PreviewTag className="self-end" />
-      <div className="flex flex-col items-center gap-4 text-center">
+      <div className="home-intro flex flex-col gap-4">
         <div className="space-y-2">
           <h1 className="page-title">
             Marker

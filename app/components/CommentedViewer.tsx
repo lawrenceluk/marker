@@ -759,8 +759,7 @@ export function CommentedViewer({
           </div>
         : <span role="status" className="sr-only">{reactionBusy || Object.keys(reactionDrafts).length ? "Saving choices…" : "Choices saved"}</span>)}
       {pending && !active && <span className="tap-pending" role="status" aria-label="Choosing quote" style={{ left: pending.x, top: pending.y }} />}
-      <div ref={actions} className="contents">
-      {selection && !active && (() => {
+      <div ref={actions} className="contents">{selection && !active && (() => {
         // Figma SelectionGroup / ReactBar (desktop) and SelectionBar (phones): slab is what is
         // chosen and the one thing to do with it, so the selection's actions are slab too.
         const coarse = window.matchMedia("(pointer: coarse)").matches;
@@ -829,8 +828,7 @@ export function CommentedViewer({
           </div>}
           {emojiOpen && error && <p className="emoji-reactor-error" role="alert" style={{ left: selection.x, top: below, maxWidth: 272 }}>{error}</p>}
         </>;
-      })()}
-      </div>
+      })()}</div>
       <dialog
         ref={dialog}
         className="comment-sheet"

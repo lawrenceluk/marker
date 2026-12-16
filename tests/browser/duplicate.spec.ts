@@ -84,7 +84,12 @@ test("duplicate note: menu, processing toast, redirect, arrival toast with Chang
   await expect(page.getByRole("status")).toContainText("Duplicating");
 
   await expect(page.getByRole("heading", { name: "[COPY] Original" })).toBeVisible({ timeout: 15000 });
-  await expect(page.getByRole("status")).toContainText("Viewing duplicate");
+  const toast = page.locator(".note-toast");
+  await expect(toast).toContainText("Viewing duplicate");
+  const notice = (await toast.boundingBox())!;
+  const column = (await page.locator("main").boundingBox())!;
+  expect(notice.x + notice.width / 2).toBeCloseTo(column.x + column.width / 2, 0);
+  await expect(toast).toHaveCSS("border-top-width", "1px");
   await page.getByRole("button", { name: "Change key", exact: true }).click();
   await expect(page.getByLabel("New secret key")).toBeVisible();
 });

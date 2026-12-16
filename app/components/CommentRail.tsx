@@ -21,7 +21,7 @@ function anchorTops(host: HTMLElement, origin: number) {
     if (!rect) continue;
     const { comments, pinThread } = element.dataset;
     const top = rect.top - origin + (pinThread ? rect.height / 2 : 0);
-    for (const id of pinThread ? [pinThread] : comments!.split(" ")) {
+    for (const id of pinThread ? [pinThread] : comments?.split(" ") ?? []) {
       if (!tops.has(id)) tops.set(id, top);
     }
   }
@@ -50,7 +50,7 @@ export function CommentRail({ host, dialog, actions, threads, activeId, onOpen }
       let slot;
       if (sheet.open && sheet.hasAttribute("data-reader-thread")) {
         // Open where the preview would rest, even if another preview pushed it down.
-        const resting = rest.tops.get(activeId!);
+        const resting = activeId ? rest.tops.get(activeId) : undefined;
         const preferred = resting === undefined ? parseFloat(sheet.style.getPropertyValue("--comment-y")) : origin + resting;
         const view = window.visualViewport;
         const start = view?.offsetTop ?? 0;

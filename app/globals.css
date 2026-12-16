@@ -145,6 +145,7 @@ body {
 }
 
 main.note-shell { padding-block: 1.5rem 3rem; }
+.home-intro { text-align: center; }
 
 /* Collapse the initial heading gap with the toolbar or byline on both sides of
  * the breakpoint. A grid item's own margins can't collapse outside the grid. */
@@ -164,6 +165,7 @@ main.note-shell { padding-block: 1.5rem 3rem; }
   }
 
   .note-shell { margin-inline: var(--column-start) 0; }
+  .home-intro { text-align: start; }
   .note-body {
     display: grid;
     grid-template-columns: 100% var(--rail-width);
