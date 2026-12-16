@@ -40,6 +40,13 @@ Home, folders, the reader and the editor share `.note-shell`. The measure is 37.
 
 The first toolbar icon lines up with the text. Its 20px glyph sits 14px inside a 48px target. The toolbar starts 24px from the top, spans one row and has no bottom rule.
 
+Playwright captured the same synthetic note before (`b86c8f7`) and after the change. The two highlights in the first line share a vertical anchor on desktop. The second preview moves down to clear the first.
+
+| View | Before | After |
+| --- | --- | --- |
+| Chromium, 1440 × 900 | [Note](reading-review/before-desktop-top.png) · [Thread](reading-review/before-desktop-thread.png) | [Note](reading-review/after-desktop-top.png) · [Thread](reading-review/after-desktop-thread.png) |
+| Touch WebKit, 430 × 932 | [Note](reading-review/before-mobile-top.png) · [Thread](reading-review/before-mobile-thread.png) | [Note](reading-review/after-mobile-top.png) · [Thread](reading-review/after-mobile-thread.png) |
+
 ## Heading hierarchy
 
 Home and folder titles share the note title style. Headings balance across lines.
