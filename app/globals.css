@@ -184,7 +184,11 @@ main.note-shell { padding-block: 1.5rem 3rem; }
     left: calc(var(--rail-start) - 17px);
     top: var(--rail-y, var(--comment-y));
     width: calc(var(--rail-width) + 34px);
+    /* Short landscape touchscreens can also match the bottom sheet rules. */
+    transform: none;
+    border-width: 1px;
   }
+  .comment-sheet[data-reader-thread]::backdrop { background: transparent; }
 }
 
 .rail-card {

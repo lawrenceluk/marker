@@ -109,6 +109,19 @@ test("a pushed preview opens in place and a growing thread clears the neighborin
   await expect.poll(async () => (await box(cards.first())).y).toBeCloseTo(first.y, 0);
 });
 
+test("a wide landscape touchscreen keeps the thread actions inside the rail", async ({ page, request }, info) => {
+  test.skip(info.project.name !== "iphone-webkit", "Coarse pointer");
+  await page.setViewportSize({ width: 1180, height: 520 });
+  await openNote(page, request);
+  await page.locator(".rail-card").first().tap();
+  const sheet = page.getByRole("dialog", { name: "Comment thread" });
+  await expect(sheet).toBeInViewport({ ratio: 1 });
+  await expect(sheet.getByRole("button", { name: "Resolve thread" })).toBeInViewport({ ratio: 1 });
+  expect((await box(sheet)).x).toBeGreaterThan((await box(page.locator(".prose"))).x + 600);
+  await sheet.getByRole("button", { name: "Close" }).tap();
+  await expect(sheet).toBeHidden();
+});
+
 test("a dense rail scrolls to the last card and holds its place behind a modal thread", async ({ page, request }, info) => {
   test.skip(info.project.name !== "chromium", "Wide reader");
   await page.setViewportSize({ width: 1120, height: 670 });
