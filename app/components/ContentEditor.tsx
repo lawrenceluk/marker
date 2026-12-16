@@ -144,13 +144,15 @@ export function ContentEditor({
     function handleKeyDown(e: KeyboardEvent) {
       if ((e.metaKey || e.ctrlKey) && e.key === "s") {
         e.preventDefault();
-        if (!isSaving && !uploading) {
+        // Holding Save through a conflict must never confirm the overwrite.
+        if (!e.repeat && !isSaving && !uploading) {
           onSave();
         }
         return;
       }
 
       if (e.key === "Escape") {
+        if (e.repeat) return;
         const now = Date.now();
         const lastPress = lastEscPressRef.current;
 

@@ -26,7 +26,18 @@ test("save conflicts stay visible, apply to one revision and clear on cancel", a
   await edit.click();
   await draft.fill("My draft");
   await write("Remote edit");
-  await expectConflict();
+  await page.keyboard.down("Control");
+  await page.keyboard.down("s");
+  await expect(warning).toBeInViewport();
+  // OS key repeat after the 409 must not count as confirmation.
+  await page.keyboard.down("s");
+  await page.keyboard.up("s");
+  await page.keyboard.up("Control");
+  await expect(warning).toBeInViewport();
+  await page.keyboard.down("Escape");
+  await page.keyboard.down("Escape");
+  await page.keyboard.up("Escape");
+  await expect(draft).toHaveValue("My draft");
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(warning).toHaveCount(0);
 
