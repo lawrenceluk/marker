@@ -144,8 +144,12 @@ body {
   overflow-wrap: break-word;
 }
 
-main.note-shell { padding-block: 3rem; }
+main.note-shell { padding-block: 1.5rem 3rem; }
 
+/* Collapse the initial heading gap with the toolbar or byline on both sides of
+ * the breakpoint. A grid item's own margins can't collapse outside the grid. */
+.note-body:has(.prose > :is(h1, h2, h3, h4, h5, h6):first-child) { margin-top: var(--prose-line); }
+.prose > :first-child { margin-top: 0; }
 .comment-rail { display: none; }
 
 /* Keep the reading edge fixed whether a note has zero threads or a hundred. */
@@ -552,7 +556,8 @@ body:has(.selection-group, .selection-bar) .scroll-actions { visibility: hidden;
 @media (hover: none) { .comment-icon > span[aria-hidden="true"], .comment-selection > span[aria-hidden="true"], .emoji-selection > span[aria-hidden="true"] { display: none; } }
 
 /* 64px including the hairline, as in Figma, where the stroke sits inside the bar. */
-.note-toolbar { display: flex; flex-wrap: nowrap; align-items: center; gap: 0; min-height: 64px; margin-bottom: 24px; padding: 8px 0 7px; border-bottom: 1px solid var(--hairline); }
+/* A 20px glyph sits 14px inside its 48px target. Align the glyph with the prose. */
+.note-toolbar { display: flex; align-items: center; min-height: 3rem; margin: 0 -0.875rem 1rem; }
 .note-toolbar > :last-child:not(:first-child) { margin-left: auto; }
 .toolbar-menu { position: fixed; inset: auto; margin: 0; width: 224px; max-width: calc(100vw - 16px); padding: 8px 0; border: 1px solid var(--rule-ink); border-radius: 0; color: var(--foreground); background: var(--background); }
 .toolbar-menu-item { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 40px; padding: 0 16px; border-radius: 0; font-size: var(--text-sm); line-height: var(--text-sm--line-height); text-align: left; color: var(--foreground); }
@@ -636,7 +641,7 @@ body:has(.selection-group, .selection-bar) .scroll-actions { visibility: hidden;
  * The byline (Figma Note "byline" and BylineMetadata): folder, tags, then front matter. Values
  * read inline in Mono/Meta; "N more" opens every field as a key/value list ruled like a table.
  */
-.byline-block { margin: 0 0 1rem; }
+.byline-block { margin-bottom: 0.5rem; }
 .note-creator { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 12px; font-size: var(--text-sm); line-height: var(--text-sm--line-height); color: var(--muted); }
 .byline-folder { color: var(--foreground); font-weight: 400; }
 a.byline-folder { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 0.2em; }

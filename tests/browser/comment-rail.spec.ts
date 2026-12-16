@@ -45,7 +45,7 @@ async function expectSeparated(page: Page, extra: string) {
 test("the reader, editor, Home and folder share one measure across the rail breakpoint", async ({ page, request }, info) => {
   const mobile = info.project.name === "iphone-webkit";
   await openNote(page, request);
-  const widths = mobile ? [430] : [768, 1024, 1119, 1120, 1280, 1920, 1440];
+  const widths = mobile ? [320, 430] : [768, 1024, 1119, 1120, 1280, 1920, 1440];
   for (const width of widths) {
     await page.setViewportSize({ width, height: mobile ? 932 : 900 });
     const prose = await box(page.locator(".prose"));

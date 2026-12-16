@@ -23,7 +23,11 @@ test("five actions fit one row; share and more preserve note actions", async ({ 
     expect(measured.every(Boolean)).toBe(true);
     boxes = measured as typeof boxes;
   }).toPass({ timeout: 10_000 });
-  expect(new Set(boxes.map(box => box!.y)).size).toBe(1);
+  expect(new Set(boxes.map(box => box.y))).toEqual(new Set([24]));
+  const title = (await page.locator(".prose h1").boundingBox())!;
+  const home = (await nav.locator("svg").first().boundingBox())!;
+  expect(home.x).toBeCloseTo(title.x);
+  expect(title.y - boxes[0].y - boxes[0].height).toBe(26);
   expect(boxes.at(-1)!.x + boxes.at(-1)!.width).toBeLessThanOrEqual(page.viewportSize()!.width);
   for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme });

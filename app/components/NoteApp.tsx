@@ -572,7 +572,6 @@ function NoteAppBody({
               commentsButton={commentsButton}
               key={deleteResetKey}
               onHome={() => void handleReset()}
-              showNoteTools
               persist={persist}
               shareUrl={
                 persist && rawKey && origin
