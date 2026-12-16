@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
-import { checkRevision, pauseNextRequest } from "../helpers/api-url";
+import { apiPath, checkRevision, pauseNextRequest } from "../helpers/api-url";
 
 const content = `First point and second point. Select these words to add a comment.
 
@@ -181,16 +181,34 @@ test("a dense rail scrolls to the last card and holds its place behind a modal t
     key, if_rev: rev, operations: [{ action: "reply", id: comments.at(-1).id, text: "Remote reply" }],
   } })).toBeOK();
   await checkRevision(page);
+  const refresh = page.getByRole("button", { name: "Note updated · Refresh" });
+  await expect(refresh).toBeVisible();
+  // The sticky prompt contributes 40px to the document until it disappears.
+  // Compare the rail's screen position, not the raw document scroll offset.
+  const rail = page.locator(".comment-rail");
+  const before = await box(rail);
+  const lastTop = (await box(cards.last())).y;
   const release = await pauseNextRequest(page, "/api/comments");
-  await page.getByRole("button", { name: "Note updated · Refresh" }).click();
+  await refresh.click();
   try {
     await expect(cards).toHaveCount(0); // Never expose stale threads on new text.
-    expect(await position()).toEqual(rest);
+    await expect(rail).toHaveAttribute("aria-busy", "true");
+    expect(await box(rail)).toEqual(before);
   } finally {
     release();
   }
   await expect(cards.last()).toContainText("Remote reply");
-  expect((await position())[0]).toBe(rest[0]);
+  await expect(rail).toHaveAttribute("aria-busy", "false");
+  expect((await box(cards.last())).y).toBe(lastTop);
+
+  await request.post("/api/content", { data: { key, content: "A replacement." } });
+  await checkRevision(page);
+  await page.route(url => apiPath(url.href, "/api/comments"), route =>
+    route.fulfill({ status: 503, json: { error: "Comments temporarily unavailable" } }), { times: 1 });
+  await refresh.click();
+  await expect(page.getByRole("alert").filter({ hasText: "Comments temporarily unavailable" })).toBeVisible();
+  await expect(rail).toHaveAttribute("aria-busy", "false");
+  await expect(rail).toHaveCSS("height", "0px");
 });
 
 test("scroll arrows yield to a restored preview after a resize", async ({ page, request }, info) => {

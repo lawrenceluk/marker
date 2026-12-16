@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, type RefObject } from "react";
+import { useLayoutEffect, useMemo, useRef, type RefObject } from "react";
 import { layoutRail, railThreads } from "../lib/comment-rail";
 import { commentTop } from "../lib/comment-presentation";
 import type { LocatedThread } from "../lib/comments";
@@ -35,7 +35,9 @@ export function CommentRail({ host, dialog, actions, threads, pending, activeId,
   const opener = useRef<HTMLButtonElement | null>(null);
   const previews = useMemo(() => railThreads(threads), [threads]);
 
-  useEffect(() => {
+  // Disconnect observers during the commit, before they can measure removed
+  // marks and clear the height needed by the incoming revision.
+  useLayoutEffect(() => {
     // A revision change removes stale cards immediately. Keep the previous
     // height until the new request settles so a long rail doesn't snap to zero.
     if (pending) return;
@@ -110,7 +112,7 @@ export function CommentRail({ host, dialog, actions, threads, pending, activeId,
     };
   }, [host, dialog, actions, previews, activeId, pending]);
 
-  return <aside ref={rail} className="comment-rail" aria-label="Open comments">
+  return <aside ref={rail} className="comment-rail" aria-label="Open comments" aria-busy={pending}>
     {previews.map(thread => (
       <button type="button" key={thread.id} className="rail-card" data-thread={thread.id}
         onClick={event => {
