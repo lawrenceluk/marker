@@ -1,5 +1,5 @@
 import { test, expect, type Locator } from "@playwright/test";
-import { checkRevision } from "../helpers/api-url";
+import { apiPath, checkRevision } from "../helpers/api-url";
 
 async function activate(locator: Locator, touch: boolean) {
   if (touch) await locator.tap(); else await locator.click();
@@ -148,8 +148,23 @@ test("external revisions nudge without replacing text; drafts defer it and own w
     await page.emulateMedia({ colorScheme });
     await page.screenshot({ animations: "disabled", path: `test-results/nudge-${info.project.name}-${colorScheme}.png` });
   }
+  // A refresh must not open a window where the incoming result discards a new draft.
+  let release!: () => void;
+  const wait = new Promise<void>(resolve => { release = resolve; });
+  await page.route(url => apiPath(url.href, "/api/content"), async route => {
+    await wait;
+    await route.continue();
+  }, { times: 1 });
+  const edit = page.getByRole("button", { name: "Edit", exact: true });
   await activate(updated, touch);
+  try {
+    await expect(page.getByRole("button", { name: "Refreshing…" })).toBeVisible();
+    await expect(edit).toBeDisabled();
+  } finally {
+    release();
+  }
   await expect(page.locator(".prose")).toContainText("Added elsewhere.");
+  await expect(edit).toBeEnabled();
   await expect(page.getByRole("button", { name: "Comments (1 open)", exact: true })).toBeVisible();
   await activate(page.locator("mark"), touch);
   await page.getByLabel("Reply as You").fill("Keep my draft");

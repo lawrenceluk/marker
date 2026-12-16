@@ -21,6 +21,7 @@ interface NoteToolbarProps {
   duplicateDisabled?: boolean;
   content?: string;
   onEdit?: () => void;
+  editDisabled?: boolean;
   onDelete?: () => void | Promise<void>;
   deleteDisabled?: boolean;
   /** Present only when the viewer holds this note's creator id. */
@@ -30,7 +31,7 @@ interface NoteToolbarProps {
 export function NoteToolbar({
   commentsButton, onHome, persist = false, shareUrl = null,
   onPersistToggle, persistDisabled = false, onRename, onChangeKey, onDuplicate, duplicateDisabled = false, content = "",
-  onEdit, onDelete, deleteDisabled = false, onEditTags,
+  onEdit, editDisabled = false, onDelete, deleteDisabled = false, onEditTags,
 }: NoteToolbarProps) {
   return <nav aria-label="Note actions" className="note-toolbar">
     <ToolbarButton label="Home" onClick={onHome} tooltipAlign="start"><Home size={18} /></ToolbarButton>
@@ -41,7 +42,7 @@ export function NoteToolbar({
       </button>
     </ToolbarMenu>
     {commentsButton}
-    <ToolbarButton label="Edit" onClick={onEdit}><Pencil size={18} /></ToolbarButton>
+    <ToolbarButton label="Edit" onClick={onEdit} disabled={editDisabled}><Pencil size={18} /></ToolbarButton>
     <PreviewTag />
     <ToolbarMenu label="More" icon={<Ellipsis size={18} />} tooltipAlign="end">
       <button type="button" className="toolbar-menu-item" onClick={event => { closeMenu(event.currentTarget); onChangeKey?.(); }}><Search size={18} aria-hidden="true" />Open another note</button>

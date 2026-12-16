@@ -588,6 +588,7 @@ function NoteAppBody({
               duplicateDisabled={isDuplicating || isDeleting || isReloading}
               content={content}
               onEdit={handleEdit}
+              editDisabled={isReloading}
               onDelete={handleDelete}
               deleteDisabled={isDeleting || isReloading || isDuplicating}
               onEditTags={creator?.hasCreator && creator.linked ? () => {
