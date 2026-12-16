@@ -4,7 +4,8 @@
     "page": "Components (new)",
     "exportedAt": "2026-10-13",
     "note": "Surface node properties exported from Figma via the Figma MCP (List, ListRow, Menu, MenuRow, Switch, Badge, UpdateNudge, Header, CommentSheet, CommentRow, Banner). Colours are Figma variable names, type is Figma text styles; graded live by tests/browser/figma-surfaces.spec.ts.",
-    "review": "2026-12-16 Marker reading review overrides the exported Header height and bottom rule. The icon targets remain 48px."
+    "review": "2026-12-16 Marker reading review overrides the exported Header height and bottom rule. The icon targets remain 48px.",
+    "paperReview": "2026-12-16 Cream fills the header, menus and comment sheets on Linen. Menu hover uses a separate state overlay."
   },
   "List": {
     "top": {
@@ -54,7 +55,7 @@
       0
     ],
     "radius": 0,
-    "fill": "bg/paper",
+    "fill": "bg/surface",
     "border": {
       "token": "rule/ink",
       "width": 1
@@ -84,7 +85,7 @@
       "token": "text/muted"
     },
     "hover": {
-      "fill": "code/bg",
+      "fill": "state/hover",
       "icon": "text/ink"
     },
     "armed": {
@@ -150,7 +151,8 @@
   "Header": {
     "height": 48,
     "bottom": null,
-    "button": 48
+    "button": 48,
+    "fill": "bg/surface"
   },
   "CommentSheet": {
     "popover": {
@@ -161,7 +163,7 @@
         16,
         16
       ],
-      "fill": "bg/paper",
+      "fill": "bg/surface",
       "border": {
         "token": "rule/ink",
         "width": [
@@ -187,7 +189,7 @@
         16,
         16
       ],
-      "fill": "bg/paper",
+      "fill": "bg/surface",
       "border": {
         "token": "rule/ink",
         "width": [
@@ -218,7 +220,8 @@
           "width": 1
         },
         "placeholder": "text/muted"
-      }
+      },
+      "fill": "bg/surface"
     }
   },
   "CommentRow": {

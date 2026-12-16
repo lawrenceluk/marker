@@ -138,6 +138,7 @@ async function suite(page: Page, scheme: "light" | "dark", rows: Row[], fixtures
   surface = "Header";
   const header = await read(nav);
   num("height", figma.Header.height, header.height);
+  color("fill", figma.Header.fill, header.background);
   stroke("bottom rule", 2, figma.Header.bottom, header);
   for (const button of await nav.getByRole("button").all()) {
     const b = await read(button);

@@ -65,7 +65,7 @@ function render(component: string, variant: string): Case {
 
 type Measured = {
   height: number; width: number; paddingLeft: number; paddingRight: number; radius: number; background: string; opacity: number;
-  border: Record<"top" | "right" | "bottom" | "left", { width: number; color: string }>; insetShadow: { width: number; color: string } | null;
+  border: Record<"top" | "right" | "bottom" | "left", { width: number; color: string }>; insetShadow: { bottom: number; spread: number; color: string } | null;
   outline: { width: number; color: string; style: string };
   label: { color: string; family: string; weight: string; size: string; lineHeight: string; decoration: string } | null;
   labelGap: number | null;
@@ -103,7 +103,10 @@ async function measure(page: Page, c: Case): Promise<Measured> {
       return { width: transparent(color) ? 0 : width, color };
     };
     const layers = s.boxShadow === "none" ? [] : s.boxShadow.split(/,(?![^(]*\))/).map(layer => layer.trim());
-    const inset = layers.map(layer => layer.match(/^(.*\))\s+0px\s+(-?\d+(?:\.\d+)?)px\s+0px(?:\s+0px)?\s+inset$/)).find(m => m && parseFloat(m[2]) !== 0 && !transparent(m[1]));
+    // A negative vertical offset draws an input underline. A positive spread adds a ring to all four sides of a selected tag.
+    const inset = layers
+      .map(layer => layer.match(/^(.*\))\s+0px\s+(-?\d+(?:\.\d+)?)px\s+0px(?:\s+(\d+(?:\.\d+)?)px)?\s+inset$/))
+      .find(m => m && !transparent(m[1]) && (Number(m[2]) < 0 || Number(m[3] ?? 0) > 0));
     const textOf = (el: Element | null, pseudo?: string) => {
       if (!el) return null;
       const t = getComputedStyle(el, pseudo);
@@ -120,7 +123,7 @@ async function measure(page: Page, c: Case): Promise<Measured> {
       paddingLeft: parseFloat(s.paddingLeft), paddingRight: parseFloat(s.paddingRight),
       radius: parseFloat(s.borderTopLeftRadius), background: s.backgroundColor, opacity: parseFloat(s.opacity),
       border: { top: side("top"), right: side("right"), bottom: side("bottom"), left: side("left") },
-      insetShadow: inset ? { width: Math.abs(parseFloat(inset[2])), color: inset[1] } : null,
+      insetShadow: inset ? { bottom: Math.max(0, -Number(inset[2])), spread: Number(inset[3] ?? 0), color: inset[1] } : null,
       outline: { width: parseFloat(s.outlineWidth), color: s.outlineColor, style: s.outlineStyle },
       label,
       labelGap: labelEl && cb ? cb.left - labelEl.getBoundingClientRect().right : null,
@@ -194,10 +197,10 @@ test("primitives match the Figma components, property for property", async ({ pa
           row("focus ring width", `${ring}px`, `${width}px`, near(width, ring));
           row("focus ring colour", showToken("focus/ring", token("focus/ring")), showColor(got.outline.color), sameColor(got.outline.color, token("focus/ring")));
         } else {
-          // A per-side stroke is a border; an underline input's focus adds an inset shadow on top of it.
+          // Include the visible inset in the stroke, without counting the space a transparent border reserves.
           const want = spec.stroke ? (typeof spec.stroke.weight === "number" ? { top: spec.stroke.weight, right: spec.stroke.weight, bottom: spec.stroke.weight, left: spec.stroke.weight } : spec.stroke.weight) : { top: 0, right: 0, bottom: 0, left: 0 };
           for (const side of ["top", "right", "bottom", "left"] as const) {
-            const extra = side === "bottom" && got.insetShadow ? got.insetShadow.width : 0;
+            const extra = got.insetShadow ? got.insetShadow.spread + (side === "bottom" ? got.insetShadow.bottom : 0) : 0;
             const width = got.border[side].width + extra;
             row(`stroke ${side}`, `${want[side]}px`, `${width}px`, near(width, want[side]));
             if (want[side] > 0) {

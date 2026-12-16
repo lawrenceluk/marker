@@ -25,9 +25,9 @@ export function primaryButtonClass(size: ButtonSize = "sm") {
   return `${buttonBase} ${buttonSize[size]} border-transparent bg-slab text-on-slab hover:bg-slab-hover disabled:hover:bg-slab`;
 }
 
-/** Figma Button Kind=Secondary: hairline outline, hover rule/ink. */
+/** Figma Button Kind=Secondary: surface with a hairline outline, hover rule/ink. */
 export function secondaryButtonClass(size: ButtonSize = "sm") {
-  return `${buttonBase} ${buttonSize[size]} border-hairline bg-transparent text-foreground hover:border-rule-ink disabled:hover:border-hairline`;
+  return `${buttonBase} ${buttonSize[size]} border-hairline bg-surface text-foreground hover:border-rule-ink disabled:hover:border-hairline`;
 }
 
 /**

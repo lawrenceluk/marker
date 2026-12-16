@@ -244,49 +244,51 @@ export function ContentEditor({
 
   return (
     <div className="fixed inset-0 bg-background z-50 flex flex-col">
-      <div className="note-shell mt-6 flex min-h-12 shrink-0 flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          {imagesEnabled && <>
+      <div className="note-shell mt-6 shrink-0">
+        <div role="group" aria-label="Editor actions" className="editor-toolbar">
+          <div className="flex flex-wrap items-center gap-2">
+            {imagesEnabled && <>
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={isSaving}
+                className={secondaryButtonClass()}
+              >
+                {uploading ? "Uploading…" : "Insert image"}
+              </button>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept={IMAGE_TYPES.join(",")}
+                multiple
+                hidden
+                aria-label="Choose images"
+                onChange={(e) => {
+                  uploadAll(imageFiles(e.target.files));
+                  e.target.value = "";
+                }}
+              />
+            </>}
+            <CopyButton text={content} disabled={isSaving} />
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
             <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
+              onClick={onCancel}
               disabled={isSaving}
               className={secondaryButtonClass()}
             >
-              {uploading ? "Uploading…" : "Insert image"}
+              {showEscHint ? "Esc again to cancel" : "Cancel"}
             </button>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept={IMAGE_TYPES.join(",")}
-              multiple
-              hidden
-              aria-label="Choose images"
-              onChange={(e) => {
-                uploadAll(imageFiles(e.target.files));
-                e.target.value = "";
-              }}
-            />
-          </>}
-          <CopyButton text={content} disabled={isSaving} />
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            onClick={onCancel}
-            disabled={isSaving}
-            className={secondaryButtonClass()}
-          >
-            {showEscHint ? "Esc again to cancel" : "Cancel"}
-          </button>
-          <button
-            onClick={onSave}
-            disabled={isSaving || uploading}
-            aria-keyshortcuts={apple ? "Meta+S" : "Control+S"}
-            className={`group relative ${primaryButtonClass()}`}
-          >
-            {isSaving ? "Saving…" : "Save"}
-            <ToolbarTooltip label={apple ? "⌘S" : "Ctrl+S"} align="end" />
-          </button>
+            <button
+              onClick={onSave}
+              disabled={isSaving || uploading}
+              aria-keyshortcuts={apple ? "Meta+S" : "Control+S"}
+              className={`group relative ${primaryButtonClass()}`}
+            >
+              {isSaving ? "Saving…" : "Save"}
+              <ToolbarTooltip label={apple ? "⌘S" : "Ctrl+S"} align="end" />
+            </button>
+          </div>
         </div>
       </div>
       <div className="note-shell flex min-h-0 flex-1 flex-col py-4">

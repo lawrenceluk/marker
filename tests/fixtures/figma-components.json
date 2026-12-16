@@ -3,7 +3,8 @@
     "fileKey": "Ov96GbFnYeWrUXw7Olvyn7",
     "page": "Components (new)",
     "exportedAt": "2026-10-13",
-    "note": "Per-variant node properties exported from Figma via the Figma MCP; colours are Figma variable names resolved through figma-tokens.json. Graded by tests/browser/figma-components.spec.ts."
+    "note": "Per-variant node properties exported from Figma via the Figma MCP; colours are Figma variable names resolved through figma-tokens.json. Graded by tests/browser/figma-components.spec.ts.",
+    "paperReview": "2026-12-16 Secondary buttons, tags and counts use Cream. Selected filters use semibold ink with a 2px inner stroke."
   },
   "Button": {
     "Kind=Primary, Size=sm, State=Default": {
@@ -149,7 +150,7 @@
         "right": 16
       },
       "radius": 999,
-      "fill": null,
+      "fill": "bg/surface",
       "stroke": {
         "token": "rule/hair",
         "weight": 1,
@@ -169,7 +170,7 @@
         "right": 16
       },
       "radius": 999,
-      "fill": null,
+      "fill": "bg/surface",
       "stroke": {
         "token": "rule/ink",
         "weight": 1,
@@ -189,7 +190,7 @@
         "right": 16
       },
       "radius": 999,
-      "fill": null,
+      "fill": "bg/surface",
       "stroke": {
         "token": "focus/ring",
         "weight": 2,
@@ -209,7 +210,7 @@
         "right": 16
       },
       "radius": 999,
-      "fill": null,
+      "fill": "bg/surface",
       "stroke": {
         "token": "rule/hair",
         "weight": 1,
@@ -229,7 +230,7 @@
         "right": 24
       },
       "radius": 999,
-      "fill": null,
+      "fill": "bg/surface",
       "stroke": {
         "token": "rule/hair",
         "weight": 1,
@@ -249,7 +250,7 @@
         "right": 24
       },
       "radius": 999,
-      "fill": null,
+      "fill": "bg/surface",
       "stroke": {
         "token": "rule/ink",
         "weight": 1,
@@ -269,7 +270,7 @@
         "right": 24
       },
       "radius": 999,
-      "fill": null,
+      "fill": "bg/surface",
       "stroke": {
         "token": "focus/ring",
         "weight": 2,
@@ -289,7 +290,7 @@
         "right": 24
       },
       "radius": 999,
-      "fill": null,
+      "fill": "bg/surface",
       "stroke": {
         "token": "rule/hair",
         "weight": 1,
@@ -604,7 +605,7 @@
         "right": 6
       },
       "radius": 999,
-      "fill": null,
+      "fill": "bg/surface",
       "stroke": {
         "token": "rule/hair",
         "weight": 1,
@@ -618,7 +619,7 @@
       },
       "labelGap": 8,
       "count": {
-        "fill": "tag/count",
+        "fill": "bg/surface",
         "height": 20,
         "padding": 6,
         "radius": 999,
@@ -636,7 +637,7 @@
         "right": 6
       },
       "radius": 999,
-      "fill": null,
+      "fill": "bg/surface",
       "stroke": {
         "token": "rule/ink",
         "weight": 1,
@@ -650,7 +651,7 @@
       },
       "labelGap": 8,
       "count": {
-        "fill": "tag/count",
+        "fill": "bg/surface",
         "height": 20,
         "padding": 6,
         "radius": 999,
@@ -668,22 +669,26 @@
         "right": 6
       },
       "radius": 999,
-      "fill": "tag/selected-bg",
-      "stroke": null,
+      "fill": "bg/surface",
+      "stroke": {
+        "token": "rule/ink",
+        "weight": 2,
+        "align": "INSIDE"
+      },
       "opacity": 1,
       "label": {
-        "token": "tag/selected-on",
+        "token": "text/ink",
         "style": "UI/Tag Selected",
         "underline": false
       },
       "labelGap": 8,
       "count": {
-        "fill": "tag/count-selected",
+        "fill": "bg/surface",
         "height": 20,
         "padding": 6,
         "radius": 999,
         "text": {
-          "token": "tag/selected-on",
+          "token": "text/ink",
           "style": "UI/Micro",
           "underline": false
         }
@@ -696,7 +701,7 @@
         "right": 6
       },
       "radius": 999,
-      "fill": null,
+      "fill": "bg/surface",
       "stroke": {
         "token": "focus/ring",
         "weight": 2,
@@ -710,7 +715,7 @@
       },
       "labelGap": 8,
       "count": {
-        "fill": "tag/count",
+        "fill": "bg/surface",
         "height": 20,
         "padding": 6,
         "radius": 999,
@@ -728,7 +733,7 @@
         "right": 8
       },
       "radius": 999,
-      "fill": null,
+      "fill": "bg/surface",
       "stroke": {
         "token": "rule/hair",
         "weight": 1,

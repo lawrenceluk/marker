@@ -29,7 +29,7 @@ const COLOR_TOKENS: [string, string][] = [
   ["--accent-ink", "var(--slab)"],
   // Kept under its published name; "new" is the orange accent, which embeds must not use.
   ["--red-new", "var(--accent-new)"],
-  ["--code-paper", "var(--code-background)"],
+  ["--code-paper", "var(--surface)"],
   ["--code-ink", "var(--code-foreground)"],
 ];
 const TYPE_TOKENS = ["--text-xs", "--text-sm", "--text-base", "--text-lg", "--text-xl", "--text-2xl"];

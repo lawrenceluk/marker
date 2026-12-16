@@ -68,6 +68,13 @@ test("the reader, editor, Home and folder share one measure across the rail brea
   const textarea = page.getByLabel("Note content");
   await expect(textarea).toBeFocused();
   expect(await box(textarea)).toMatchObject({ x, width });
+  // The toolbar fill extends past the column so all four actions still fit at 430px.
+  const toolbar = page.getByRole("group", { name: "Editor actions" });
+  const insert = await box(toolbar.getByRole("button", { name: "Insert image" }));
+  const save = await box(toolbar.getByRole("button", { name: "Save", exact: true }));
+  expect(insert.y).toBeCloseTo(save.y, 0);
+  expect(insert.x).toBeCloseTo(x, 0);
+  expect(save.x + save.width).toBeCloseTo(x + width, 0);
   await page.goto("/");
   expect(await box(page.getByLabel("Secret key"))).toMatchObject({ x, width });
   await page.goto("/c");
