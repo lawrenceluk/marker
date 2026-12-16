@@ -34,6 +34,11 @@
   --anchor-rule: rgb(202 138 4 / 0.5);
   --lightbox: rgb(30 27 24 / 0.94); /* behind the lightbox image */
 
+  /* The same measure and page inset apply to the reader, editor, Home and folders. */
+  --measure: 46rem;
+  --page-inset: 1rem;
+  --prose-line: 1.6;
+
   /* Motion (Figma "Foundations / Motion"). */
   --duration-quick: 150ms;
   --duration-fast: 250ms;
@@ -131,16 +136,22 @@ body {
   outline-color: var(--focus-ring);
 }
 
+.note-shell {
+  width: min(var(--measure), 100% - 2 * var(--page-inset));
+  margin-inline: auto;
+  overflow-wrap: break-word;
+}
+
+main.note-shell { padding-block: 3rem; }
+
 /* Metadata is separate from prose so YAML cannot become a Markdown heading. */
 .metadata-content pre { font-size: inherit; white-space: pre-wrap; margin-top: 0.5rem; }
 @media (max-width: 480px) { .metadata-field .metadata-field { display: block; } }
 
 /* Markdown prose styling */
 .prose {
-  line-height: 1.6;
+  line-height: var(--prose-line);
   color: var(--foreground);
-  overflow-wrap: break-word;
-  word-wrap: break-word;
 }
 
 /*
@@ -148,12 +159,16 @@ body {
  * sm/600 (the system has no separate H6). UI page titles (<h1> on Home and /c)
  * use the H1 style.
  */
+.page-title,
 .prose h1 {
   font-size: var(--text-2xl);
   font-weight: 700;
+  line-height: var(--text-2xl--line-height);
+}
+
+.prose h1 {
   margin-top: 2rem;
   margin-bottom: 1rem;
-  line-height: var(--text-2xl--line-height);
 }
 
 .prose h2 {
@@ -193,7 +208,6 @@ body {
 
 .prose p {
   margin-bottom: 1.25rem;
-  line-height: 1.6;
 }
 
 .prose :is(em, i, cite, blockquote) {
@@ -377,7 +391,7 @@ body {
   .prose-table[data-shape="prose"] tr { display: flex; flex-direction: column; gap: 12px; padding: 16px 0; border-bottom: 1px solid var(--hairline); }
   /* A record has the full column, so its words never need hyphens. */
   .prose-table[data-shape="prose"] td { padding: 0; border: 0; hyphens: manual; }
-  .prose-table[data-shape="prose"] td:first-child { font-size: var(--text-base); line-height: 25.6px; font-weight: 600; }
+  .prose-table[data-shape="prose"] td:first-child { font-size: var(--text-base); line-height: var(--prose-line); font-weight: 600; }
   .prose-table[data-shape="prose"] td:not(:first-child):empty { display: none; }
   .prose-table[data-shape="prose"] td:not(:first-child)::before {
     content: attr(data-label);

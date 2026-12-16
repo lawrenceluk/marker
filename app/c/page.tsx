@@ -55,7 +55,7 @@ export default async function CreatorFolder({ searchParams }: { searchParams: Pr
 
   return (
     <div className="min-h-screen bg-background">
-      <main className="mx-auto max-w-3xl px-4 py-12">
+      <main className="note-shell">
         <FolderNav canForget={listing !== null} />
 
         {error && (
@@ -96,7 +96,7 @@ function Folder({ listing, tags, sort, cursor }: { listing: CreatorListing; tags
   return (
     <div className="flex flex-col gap-6">
       <header className="space-y-1">
-        <h1 className="text-2xl font-bold text-foreground">{listing.creator_name ?? "Untitled folder"}</h1>
+        <h1 className="page-title">{listing.creator_name ?? "Untitled folder"}</h1>
         <p className="text-sm text-muted">
           {listing.total} {listing.total === 1 ? "note" : "notes"}{tags.length ? ` tagged ${tags.join(" + ")}` : ""}
         </p>

@@ -241,7 +241,7 @@ export function ContentEditor({
   return (
     <div className="fixed inset-0 bg-background z-50 flex flex-col">
       <div className="border-b border-rule-ink bg-background">
-        <div className="mx-auto flex min-h-16 w-full max-w-3xl flex-wrap items-center justify-between gap-2 px-4 py-4 sm:py-0">
+        <div className="note-shell flex min-h-16 flex-wrap items-center justify-between gap-2 py-4 sm:py-0">
           <div className="flex flex-wrap items-center gap-2">
             {imagesEnabled && <>
               <button
@@ -287,31 +287,29 @@ export function ContentEditor({
           </div>
         </div>
       </div>
-      <div className="flex-1 flex justify-center overflow-auto">
-        <div className="w-full max-w-3xl px-4 py-4">
-          {uploadError && (
-            <p role="alert" className="mb-2 px-4 text-sm text-danger">{uploadError}</p>
-          )}
-          <textarea
-            ref={textareaRef}
-            value={content}
-            onChange={(e) => onChange(e.target.value)}
-            onPaste={handlePaste}
-            onDragOver={(e) => {
-              if (imagesEnabled && e.dataTransfer.types.includes("Files")) e.preventDefault();
-            }}
-            onDrop={(e) => {
-              const dropped = imagesEnabled ? imageFiles(e.dataTransfer.files) : [];
-              if (dropped.length === 0) return;
-              e.preventDefault();
-              uploadAll(dropped);
-            }}
-            placeholder="Write markdown…"
-            aria-label="Note content"
-            disabled={isSaving}
-            className="w-full min-h-[calc(100vh-80px)] px-4 py-3 border-0 bg-background text-foreground placeholder-muted font-mono text-sm focus:outline-none resize-none"
-          />
-        </div>
+      <div className="note-shell flex min-h-0 flex-1 flex-col py-4">
+        {uploadError && (
+          <p role="alert" className="mb-2 text-sm text-danger">{uploadError}</p>
+        )}
+        <textarea
+          ref={textareaRef}
+          value={content}
+          onChange={(e) => onChange(e.target.value)}
+          onPaste={handlePaste}
+          onDragOver={(e) => {
+            if (imagesEnabled && e.dataTransfer.types.includes("Files")) e.preventDefault();
+          }}
+          onDrop={(e) => {
+            const dropped = imagesEnabled ? imageFiles(e.dataTransfer.files) : [];
+            if (dropped.length === 0) return;
+            e.preventDefault();
+            uploadAll(dropped);
+          }}
+          placeholder="Write markdown…"
+          aria-label="Note content"
+          disabled={isSaving}
+          className="min-h-0 flex-1 resize-none bg-background font-mono text-base text-foreground placeholder-muted outline-none"
+        />
       </div>
     </div>
   );

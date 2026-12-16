@@ -31,7 +31,7 @@ export function KeyInput({
   }
 
   return (
-    <form onSubmit={handleSubmit} className="w-full max-w-md mx-auto">
+    <form onSubmit={handleSubmit}>
       <div className="flex flex-col gap-4">
         <input
           type="text"

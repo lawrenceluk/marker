@@ -103,10 +103,9 @@ export function ContentViewer({ content, markdown, reactionBlocks, comments, res
   const blocks = useMemo(() => new Map(reactionBlocks.map(block => [block.offset, block])), [reactionBlocks]);
   const context: ReactionContextValue = { blocks, responses, drafts, onReaction, onTextFocus, busy };
   return <ReactionContext.Provider value={context}>
-    <div className="w-full">
-      <div className="prose max-w-none break-words">
+    <div className="prose">
       {content ? <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={comments ? [tableShapes, commentMarkup(content, comments)] : [tableShapes]} components={markdownComponents} urlTransform={urlTransform}>{markdown}</ReactMarkdown> :
         <p className="font-sans-italic italic text-muted">This note is empty. Edit it to add text.</p>}
-    </div></div>
+    </div>
   </ReactionContext.Provider>;
 }

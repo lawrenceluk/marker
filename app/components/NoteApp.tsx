@@ -554,7 +554,7 @@ function NoteAppBody({
   return (
     <AssetUrlsProvider enabled={imagesEnabled} urls={assetUrls} embedShellUrl={initialEmbedShellUrl}>
     <div className="min-h-screen bg-background">
-      <main className="mx-auto max-w-3xl px-4 py-12">
+      <main className="note-shell">
         {appState !== "viewing" && appState !== "idle" && (
           <NoteToolbar
             onHome={() => void handleReset()}
