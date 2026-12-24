@@ -1,0 +1,160 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { apiErrorMessage, readJsonSafe } from "../lib/noteClient";
+
+/** Shorter than this is a tap, not speech. */
+const MIN_HOLD_MS = 300;
+/** A lost keyup can't leave the microphone open longer than this. */
+const MAX_HOLD_MS = 120_000;
+const NOTICE_MS = 8_000;
+
+type Hold<T> = {
+  target: T;
+  released: boolean;
+  stream?: MediaStream;
+  recorder?: MediaRecorder;
+  chunks: Blob[];
+  startedAt: number;
+  limit?: ReturnType<typeof setTimeout>;
+};
+
+type Options<T> = {
+  noteFetch: (input: string, init?: RequestInit) => Promise<Response>;
+  /** Saves the transcript. Resolves to a message only if it couldn't be placed. */
+  place: (target: T, text: string) => Promise<string | void>;
+};
+
+function microphoneError(error: unknown) {
+  const name = (error as Error)?.name;
+  if (name === "NotAllowedError" || name === "SecurityError") return "Microphone blocked. Allow it in your browser's site settings.";
+  if (name === "NotFoundError") return "No microphone found.";
+  return "Couldn't start the microphone.";
+}
+
+/**
+ * Hold to talk. `target` is captured on press, so nothing that happens to the page while
+ * speaking or transcribing can move where the words go. Every callback is stable.
+ */
+export function useVoiceHold<T>(options: Options<T>) {
+  const latest = useRef(options);
+  useEffect(() => { latest.current = options; });
+  const hold = useRef<Hold<T> | null>(null);
+  const unmount = useRef<AbortController | null>(null);
+  const [phase, setPhase] = useState<"idle" | "starting" | "recording">("idle");
+  const [transcribing, setTranscribing] = useState(0);
+  const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
+
+  useEffect(() => {
+    if (!notice) return;
+    // Longer notices carry the person's words, so leave time to read or copy them.
+    const timer = setTimeout(() => setNotice(null), Math.max(NOTICE_MS, notice.text.length * 100));
+    return () => clearTimeout(timer);
+  }, [notice]);
+
+  const fail = useCallback((text: string) => setNotice({ text, error: true }), []);
+
+  /** Ends the current hold and turns the microphone off. */
+  const end = useCallback(() => {
+    const current = hold.current;
+    hold.current = null;
+    clearTimeout(current?.limit);
+    setPhase("idle");
+    return current;
+  }, []);
+
+  const cancel = useCallback((message = "", error = true) => {
+    const current = end();
+    if (!current) return;
+    if (current.recorder && current.recorder.state !== "inactive") current.recorder.stop();
+    current.stream?.getTracks().forEach(track => track.stop());
+    setNotice(message ? { text: message, error } : null);
+  }, [end]);
+
+  const finish = useCallback(async (audio: Blob, target: T) => {
+    const signal = unmount.current?.signal;
+    setTranscribing(count => count + 1);
+    try {
+      const response = await latest.current.noteFetch("/api/transcribe", {
+        method: "POST", headers: { "Content-Type": audio.type }, body: audio, cache: "no-store", signal,
+      });
+      const data = await readJsonSafe(response);
+      if (signal?.aborted) return;
+      if (!response.ok) return fail(apiErrorMessage(data, "Couldn't transcribe that. Try again."));
+      const text = typeof data.text === "string" ? data.text.trim() : "";
+      if (!text) return fail("Didn't catch that. Hold V and try again.");
+      const problem = await latest.current.place(target, text);
+      if (problem) fail(problem);
+    } catch {
+      if (!signal?.aborted) fail("Couldn't transcribe that. Try again.");
+    } finally {
+      setTranscribing(count => count - 1);
+    }
+  }, [fail]);
+
+  const release = useCallback(() => {
+    const current = hold.current;
+    if (!current) return;
+    const { recorder } = current;
+    // Still waiting for the microphone (often its permission prompt): start() handles it.
+    if (!recorder) { current.released = true; return; }
+    if (performance.now() - current.startedAt < MIN_HOLD_MS) return cancel("Hold V while you speak.", false);
+    end();
+    recorder.addEventListener("stop", () => {
+      current.stream?.getTracks().forEach(track => track.stop());
+      const type = (recorder.mimeType || current.chunks[0]?.type || "audio/webm").split(";")[0];
+      void finish(new Blob(current.chunks, { type }), current.target);
+    }, { once: true });
+    recorder.stop();
+  }, [cancel, end, finish]);
+
+  const press = useCallback(async (target: T) => {
+    if (hold.current) {
+      // Recording already means its keyup went missing. Otherwise the prompt is still open.
+      if (hold.current.recorder) return release();
+      hold.current.released = false;
+      hold.current.target = target;
+      return;
+    }
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined")
+      return fail("Voice comments aren't supported in this browser.");
+    const current: Hold<T> = { target, released: false, chunks: [], startedAt: 0 };
+    hold.current = current;
+    setNotice(null);
+    setPhase("starting");
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      current.stream = stream;
+      if (hold.current !== current) return stream.getTracks().forEach(track => track.stop());
+      // The permission prompt can swallow the keyup, so only record while the page has focus.
+      if (current.released || !document.hasFocus()) return cancel("Microphone ready. Hold V again to speak.", false);
+      const mimeType = ["audio/webm;codecs=opus", "audio/mp4"].find(type => MediaRecorder.isTypeSupported(type));
+      const recorder = new MediaRecorder(stream, { mimeType, audioBitsPerSecond: 32_000 });
+      recorder.addEventListener("dataavailable", event => { if (event.data.size) current.chunks.push(event.data); });
+      // Stopping without us means the microphone went away.
+      recorder.addEventListener("stop", () => { if (hold.current === current) cancel("Microphone disconnected."); });
+      recorder.start();
+      current.recorder = recorder;
+      current.startedAt = performance.now();
+      current.limit = setTimeout(release, MAX_HOLD_MS);
+      setPhase("recording");
+    } catch (error) {
+      if (hold.current === current) cancel(microphoneError(error));
+    }
+  }, [cancel, fail, release]);
+
+  /** The window lost focus, so the keyup will never arrive. */
+  const interrupt = useCallback(() => {
+    if (hold.current?.recorder) cancel("Recording stopped. Hold V to try again.");
+    else release();
+  }, [cancel, release]);
+
+  const active = useCallback(() => hold.current !== null, []);
+
+  useEffect(() => {
+    const controller = unmount.current = new AbortController();
+    return () => { controller.abort(); cancel(); };
+  }, [cancel]);
+
+  return { phase, transcribing: transcribing > 0, notice, press, release, cancel, interrupt, active };
+}
