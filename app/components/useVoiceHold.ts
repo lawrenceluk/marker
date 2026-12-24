@@ -5,12 +5,14 @@ import { apiErrorMessage, readJsonSafe } from "../lib/noteClient";
 
 /** Shorter than this is a tap, not speech. */
 const MIN_HOLD_MS = 300;
-/** A lost keyup can't leave the microphone open longer than this. */
+/** A lost keyup can't leave the microphone open longer than this, and what it heard isn't posted unseen. */
 const MAX_HOLD_MS = 120_000;
 const NOTICE_MS = 8_000;
 
 type Hold<T> = {
   target: T;
+  /** Physical key, since a modifier can change what the same key types. */
+  code: string;
   released: boolean;
   stream?: MediaStream;
   recorder?: MediaRecorder;
@@ -21,8 +23,11 @@ type Hold<T> = {
 
 type Options<T> = {
   noteFetch: (input: string, init?: RequestInit) => Promise<Response>;
-  /** Saves the transcript. Resolves to a message only if it couldn't be placed. */
-  place: (target: T, text: string) => Promise<string | void>;
+  /**
+   * Saves the transcript, or with `review` offers it for sending. Resolves to a message only if it
+   * couldn't be placed. `signal` aborts when the reader leaves.
+   */
+  place: (target: T, text: string, how: { signal: AbortSignal; review: boolean }) => Promise<string | void>;
 };
 
 function microphoneError(error: unknown) {
@@ -46,11 +51,12 @@ export function useVoiceHold<T>(options: Options<T>) {
   const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
 
   useEffect(() => {
-    if (!notice) return;
+    // Hidden behind a newer hold, it hasn't been seen yet.
+    if (!notice || phase !== "idle" || transcribing) return;
     // Longer notices carry the person's words, so leave time to read or copy them.
     const timer = setTimeout(() => setNotice(null), Math.max(NOTICE_MS, notice.text.length * 100));
     return () => clearTimeout(timer);
-  }, [notice]);
+  }, [notice, phase, transcribing]);
 
   const fail = useCallback((text: string) => setNotice({ text, error: true }), []);
 
@@ -68,31 +74,31 @@ export function useVoiceHold<T>(options: Options<T>) {
     if (!current) return;
     if (current.recorder && current.recorder.state !== "inactive") current.recorder.stop();
     current.stream?.getTracks().forEach(track => track.stop());
-    setNotice(message ? { text: message, error } : null);
+    if (message) setNotice({ text: message, error });
   }, [end]);
 
-  const finish = useCallback(async (audio: Blob, target: T) => {
-    const signal = unmount.current?.signal;
+  const finish = useCallback(async (audio: Blob, target: T, review: boolean) => {
+    const signal = unmount.current!.signal;
     setTranscribing(count => count + 1);
     try {
       const response = await latest.current.noteFetch("/api/transcribe", {
         method: "POST", headers: { "Content-Type": audio.type }, body: audio, cache: "no-store", signal,
       });
       const data = await readJsonSafe(response);
-      if (signal?.aborted) return;
+      if (signal.aborted) return;
       if (!response.ok) return fail(apiErrorMessage(data, "Couldn't transcribe that. Try again."));
       const text = typeof data.text === "string" ? data.text.trim() : "";
       if (!text) return fail("Didn't catch that. Hold V and try again.");
-      const problem = await latest.current.place(target, text);
-      if (problem) fail(problem);
+      const problem = await latest.current.place(target, text, { signal, review });
+      if (problem && !signal.aborted) fail(problem);
     } catch {
-      if (!signal?.aborted) fail("Couldn't transcribe that. Try again.");
+      if (!signal.aborted) fail("Couldn't transcribe that. Try again.");
     } finally {
       setTranscribing(count => count - 1);
     }
   }, [fail]);
 
-  const release = useCallback(() => {
+  const release = useCallback((review = false) => {
     const current = hold.current;
     if (!current) return;
     const { recorder } = current;
@@ -103,22 +109,22 @@ export function useVoiceHold<T>(options: Options<T>) {
     recorder.addEventListener("stop", () => {
       current.stream?.getTracks().forEach(track => track.stop());
       const type = (recorder.mimeType || current.chunks[0]?.type || "audio/webm").split(";")[0];
-      void finish(new Blob(current.chunks, { type }), current.target);
+      void finish(new Blob(current.chunks, { type }), current.target, review);
     }, { once: true });
     recorder.stop();
   }, [cancel, end, finish]);
 
-  const press = useCallback(async (target: T) => {
+  const press = useCallback(async (target: T, code: string) => {
     if (hold.current) {
       // Recording already means its keyup went missing. Otherwise the prompt is still open.
       if (hold.current.recorder) return release();
       hold.current.released = false;
-      hold.current.target = target;
+      Object.assign(hold.current, { target, code });
       return;
     }
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined")
       return fail("Voice comments aren't supported in this browser.");
-    const current: Hold<T> = { target, released: false, chunks: [], startedAt: 0 };
+    const current: Hold<T> = { target, code, released: false, chunks: [], startedAt: 0 };
     hold.current = current;
     setNotice(null);
     setPhase("starting");
@@ -136,7 +142,7 @@ export function useVoiceHold<T>(options: Options<T>) {
       recorder.start();
       current.recorder = recorder;
       current.startedAt = performance.now();
-      current.limit = setTimeout(release, MAX_HOLD_MS);
+      current.limit = setTimeout(() => release(true), MAX_HOLD_MS);
       setPhase("recording");
     } catch (error) {
       if (hold.current === current) cancel(microphoneError(error));
@@ -149,12 +155,17 @@ export function useVoiceHold<T>(options: Options<T>) {
     else release();
   }, [cancel, release]);
 
+  /** Waiting on the permission prompt after V is up still counts as a hold, but not as holding the key. */
   const active = useCallback(() => hold.current !== null, []);
+  const holding = useCallback((code?: string) => {
+    const current = hold.current;
+    return !!current && !current.released && (code === undefined || code === current.code);
+  }, []);
 
   useEffect(() => {
     const controller = unmount.current = new AbortController();
     return () => { controller.abort(); cancel(); };
   }, [cancel]);
 
-  return { phase, transcribing: transcribing > 0, notice, press, release, cancel, interrupt, active };
+  return { phase, transcribing: transcribing > 0, notice, press, release, cancel, interrupt, active, holding };
 }

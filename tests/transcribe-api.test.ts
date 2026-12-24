@@ -17,7 +17,7 @@ test("transcription: note authorization, bounds, provider failures, rate limit, 
   try {
     const notes = await import("../app/lib/notes");
     const { POST } = await import("../app/api/transcribe/route");
-    const { MAX_AUDIO_BYTES, HOURLY_LIMIT, TRANSCRIPTION_MODEL } = await import("../app/lib/transcribe");
+    const { MAX_AUDIO_BYTES, HOURLY_LIMIT, DAILY_LIMIT, TRANSCRIPTION_MODEL } = await import("../app/lib/transcribe");
     const { browserNoteSession } = await import("./helpers/noteSession");
     const next = (replies: unknown[]) => fetch(`${provider.url}/next`, { method: "POST", body: JSON.stringify(replies) });
     const calls = async () => (await fetch(`${provider.url}/calls`)).json();
@@ -59,6 +59,7 @@ test("transcription: note authorization, bounds, provider failures, rate limit, 
 
     const note = await notes.readNote("fixture", true);
     assert.equal(note!.rev, 1, "transcribing changes nothing on the note");
+    assert.ok(!JSON.stringify(await fixture.client.hGetAll((await fixture.client.keys("*note:fixture"))[0])).includes("audio"));
     const stored = await fixture.client.keys("*");
     assert.deepEqual(stored.filter((key: string) => !/note:|trl:/.test(key)), []);
 
@@ -68,6 +69,8 @@ test("transcription: note authorization, bounds, provider failures, rate limit, 
     assert.equal(limited.at(-2), 200);
     assert.equal(limited.at(-1), 429);
     assert.equal((await calls()).length, HOURLY_LIMIT);
+    await fixture.client.set((await fixture.client.keys("*trl:all"))[0], String(DAILY_LIMIT));
+    assert.equal((await post({ ip: "192.0.2.3" })).status, 429, "everyone shares a daily ceiling");
   } finally {
     console.error = consoleError;
     await provider.close();

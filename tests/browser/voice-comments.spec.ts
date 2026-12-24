@@ -25,10 +25,21 @@ const MOCK = "http://127.0.0.1:17384";
 const content = "# Synthetic plan\n\nTry **a little text** and more.\n\nAnother paragraph.";
 let count = 0;
 
-async function openNote(page: Page, replies: unknown[]) {
+async function openNote(page: Page, replies: unknown[], text = content) {
+  // Every track the page opens, so tests can prove the microphone goes off.
+  await page.addInitScript(() => {
+    const open = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    const tracks: MediaStreamTrack[] = [];
+    Object.assign(window, { testTracks: tracks });
+    navigator.mediaDevices.getUserMedia = async constraints => {
+      const stream = await open(constraints);
+      tracks.push(...stream.getTracks());
+      return stream;
+    };
+  });
   const key = `voice-${Date.now()}-${count++}`;
   await page.request.post(`${MOCK}/next`, { data: replies });
-  await page.request.post("/api/content", { data: { key, content } });
+  await page.request.post("/api/content", { data: { key, content: text } });
   await page.goto(`/?key=${key}&persist=1`);
   await expect(page.getByRole("button", { name: "Comments (0 open)", exact: true })).toBeVisible();
   return {
@@ -54,6 +65,7 @@ async function select(page: Page, text: string) {
   await expect(page.getByRole("button", { name: "Comment on selection" })).toBeVisible();
 }
 
+const microphones = (page: Page) => page.evaluate(() => (window as unknown as { testTracks: MediaStreamTrack[] }).testTracks.map(t => t.readyState));
 const status = (page: Page) => page.locator(".voice-status");
 async function hold(page: Page, ms = 700) {
   await page.keyboard.down("v");
@@ -79,6 +91,7 @@ test("hold V → speak → release posts one comment on the exact selection, twi
   await page.keyboard.up("v");
   await expect(page.getByRole("button", { name: "Comments (2 open)", exact: true })).toBeVisible();
 
+  expect(await microphones(page)).toEqual(["ended", "ended"]);
   const comments = await note.comments();
   expect(comments.map((c: { location: { text: string }; messages: { author: string; text: string }[] }) => [c.location.text, c.messages.map(m => [m.author, m.text])]).sort())
     .toEqual([["Another", [["You", "Second thought."]]], ["a little text", [["You", "Say which text."]]]]);
@@ -114,7 +127,44 @@ test("Escape cancels: nothing is sent and no comment appears", async ({ page }) 
   await expect(status(page)).toHaveCount(0);
   await page.keyboard.up("v");
   await page.waitForTimeout(500);
+  expect(await microphones(page)).toEqual(["ended"]);
   expect(await note.calls()).toEqual([]);
+  expect(await note.comments()).toEqual([]);
+});
+
+test("Command ends the hold, since macOS then never reports V going up", async ({ page }) => {
+  const note = await openNote(page, [{ text: "Never" }]);
+  await select(page, "a little text");
+  await hold(page);
+  await page.keyboard.down("Meta");
+  await expect(status(page)).toContainText("Recording stopped");
+  expect(await microphones(page)).toEqual(["ended"]);
+  await page.keyboard.up("Meta");
+  await page.keyboard.up("v");
+  expect(await note.calls()).toEqual([]);
+});
+
+test("the two-minute limit turns the microphone off and asks before posting", async ({ page }) => {
+  await page.clock.install();
+  const note = await openNote(page, [{ text: "A long ramble" }]);
+  await select(page, "a little text");
+  await hold(page);
+  await page.clock.fastForward(120_000);
+  await expect(page.getByLabel("Comment as You")).toHaveValue("A long ramble");
+  expect(await microphones(page)).toEqual(["ended"]);
+  expect(await note.comments()).toEqual([]);
+});
+
+test("leaving for the editor mid-transcription posts nothing and keeps the edit", async ({ page }) => {
+  const note = await openNote(page, [{ text: "Too late", delay: 800 }]);
+  await select(page, "a little text");
+  await hold(page);
+  await page.keyboard.up("v");
+  await expect(status(page)).toHaveAttribute("data-state", "transcribing");
+  await page.getByRole("button", { name: "Edit" }).click();
+  await page.getByRole("textbox").first().fill("Typed in the editor");
+  await page.waitForTimeout(1_500);
+  await expect(page.getByRole("textbox").first()).toHaveValue("Typed in the editor");
   expect(await note.comments()).toEqual([]);
 });
 
@@ -146,11 +196,19 @@ test("an empty or failed transcript, a tap, or leaving the window posts nothing 
   await expect(status(page)).toHaveAttribute("data-state", "recording");
   await page.keyboard.up("v");
   await expect(status(page)).toContainText("Hold V while you speak");
+  // An error that lands during the next hold waits to be seen.
+  await page.request.post(`${MOCK}/next`, { data: [{ status: 429, delay: 900 }] });
+  await hold(page);
+  await page.keyboard.up("v");
+  await hold(page, 1_200);
+  await page.keyboard.press("Escape");
+  await page.keyboard.up("v");
+  await expect(status(page)).toContainText("Couldn't transcribe that");
   await hold(page);
   await page.evaluate(() => window.dispatchEvent(new Event("blur")));
   await expect(status(page)).toContainText("Recording stopped");
   await page.keyboard.up("v");
-  expect(await note.calls()).toHaveLength(2);
+  expect(await note.calls()).toHaveLength(1);
   expect(await note.comments()).toEqual([]);
 });
 
@@ -169,6 +227,13 @@ test("a permission prompt that outlasts the hold keeps the selection for the nex
   await expect(status(page)).toHaveAttribute("data-state", "starting");
   await page.evaluate(() => window.dispatchEvent(new Event("blur")));
   await page.keyboard.up("v");
+  // While the prompt waits, other shortcuts still work.
+  await page.keyboard.press("c");
+  await expect(page.getByLabel("Comment as You")).toBeFocused();
+  await page.keyboard.type("vivid");
+  await expect(page.getByLabel("Comment as You")).toHaveValue("vivid");
+  await page.keyboard.press("Escape");
+  await select(page, "a little text");
   await page.evaluate(() => window.dispatchEvent(new Event("test-allow")));
   await expect(status(page)).toContainText("Microphone ready");
   await hold(page);
@@ -197,4 +262,19 @@ test("when the note moved on, the transcript opens in the composer instead of va
   await expect(page.locator(".comment-quote")).toHaveText("a little text");
   await expect(page.locator("dialog").getByRole("alert")).toContainText("Note or comments changed");
   expect(await note.comments()).toHaveLength(1);
+});
+
+test("an image open for marking holds the save, so ink keeps its revision", async ({ page }) => {
+  await page.route("https://images.example/screen.png", route => route.fulfill({ path: "public/samples/release-review.png" }));
+  const note = await openNote(page, [{ text: "After the image", delay: 1_500 }], `${content}\n\n![Screen](https://images.example/screen.png)`);
+  await select(page, "a little text");
+  await hold(page);
+  await page.keyboard.up("v");
+  await page.locator(".note-image").first().click();
+  await expect(page.locator(".image-review")).toBeVisible();
+  await expect.poll(async () => (await note.calls()).length).toBe(1);
+  await page.waitForTimeout(2_500);
+  expect(await note.comments()).toEqual([]);
+  await page.locator(".image-review").getByRole("button", { name: /close/i }).click();
+  await expect.poll(async () => (await note.comments()).length).toBe(1);
 });

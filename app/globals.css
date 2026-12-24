@@ -717,7 +717,7 @@ a.byline-folder:hover { text-decoration-thickness: 2px; }
 .note-toast[data-tone="error"] { border-color: var(--danger); border-top-width: 2px; color: var(--danger); }
 .note-toast[data-tone="error"] .note-toast-message { color: var(--danger); }
 /* Voice comments: a dot that pulses only while the microphone is live. */
-.voice-status { width: max-content; overflow-wrap: anywhere; }
+.voice-status { z-index: 61; width: max-content; overflow-wrap: anywhere; }
 .voice-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--muted); }
 .voice-status[data-state="recording"] .voice-dot { background: var(--danger); animation: voice-pulse 1.2s ease-in-out infinite; }
 @keyframes voice-pulse { 50% { opacity: .35; } }

@@ -129,7 +129,7 @@ export function CommentedViewer({
   const actions = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const { phase: voicePhase, transcribing, notice: voiceNotice, press: pressVoice, release: releaseVoice, cancel: cancelVoice,
-    interrupt: interruptVoice, active: voiceActive } = useVoiceHold<VoiceTarget>({ noteFetch, place: placeVoice });
+    interrupt: interruptVoice, active: voiceActive, holding: holdingVoice } = useVoiceHold<VoiceTarget>({ noteFetch, place: placeVoice });
   const currentSnapshot = snapshot?.rev === rev && snapshot.content === content ? snapshot : null;
   // A new draft is fine during refresh. Its write must not invalidate the
   // in-flight read that replaces the old snapshot and releases the rail.
@@ -140,8 +140,8 @@ export function CommentedViewer({
   const reviewStamp = currentSnapshot?.review_note ? { rev, note: currentSnapshot.review_note } : null;
   const openCount = threads.filter((t) => !t.resolved).length;
   // What a voice comment needs once its transcript arrives, several renders after V went down.
-  const current = useRef({ content, busy, selection, submit, open });
-  useEffect(() => { current.current = { content, busy, selection, submit, open }; });
+  const current = useRef({ content, busy, selection, pinDraft, submit, open });
+  useEffect(() => { current.current = { content, busy, selection, pinDraft, submit, open }; });
   const blocks = useMemo(() => reactionBlocksFromMarkdown(markdown), [markdown]);
   const visibleResponses = snapshot?.rev === rev ? snapshot.responses : initialResponses;
   const load = useCallback(
@@ -364,13 +364,17 @@ export function CommentedViewer({
     }
     function keyboard(event: KeyboardEvent) {
       // While V is held it owns the keyboard: its keyup finishes even if focus moved, Escape cancels.
-      if (voiceActive()) {
-        const v = event.key.toLowerCase() === "v";
+      if (holdingVoice()) {
+        const v = holdingVoice(event.code);
         if (event.type === "keyup") { if (v) releaseVoice(); return; }
         if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); cancelVoice(); return; }
+        // macOS never sends V's keyup while Command is down.
+        if (event.key === "Meta") { interruptVoice(); return; }
         if (!v) return;
-        // A fresh press with nothing selected means the last keyup went missing.
-        if (event.repeat || !shown) { event.preventDefault(); if (!event.repeat) releaseVoice(); return; }
+        // A fresh press means the last keyup went missing.
+        event.preventDefault();
+        if (!event.repeat) releaseVoice();
+        return;
       }
       if (event.key === "Escape" && emojiOpenRef.current) {
         emojiOpenRef.current = false;
@@ -389,7 +393,7 @@ export function CommentedViewer({
           event.preventDefault();
           if (event.repeat) return;
           const { selection: placed, content: source } = current.current;
-          void pressVoice({ x: placed?.x ?? 0, y: placed?.y ?? 0, size: GROUP_HEIGHT, ...shown, text: window.getSelection()?.toString() ?? "", content: source });
+          void pressVoice({ x: placed?.x ?? 0, y: placed?.y ?? 0, size: GROUP_HEIGHT, ...shown, text: window.getSelection()?.toString() ?? "", content: source }, event.code);
           return;
         }
         const button = document.querySelector<HTMLButtonElement>({ c: ".comment-selection", e: ".emoji-selection" }[event.key.toLowerCase()] ?? ":not(*)");
@@ -480,7 +484,7 @@ export function CommentedViewer({
       window.visualViewport?.removeEventListener("resize", viewport);
       window.visualViewport?.removeEventListener("scroll", viewport);
     };
-  }, [pressVoice, releaseVoice, cancelVoice, interruptVoice, voiceActive]);
+  }, [pressVoice, releaseVoice, cancelVoice, interruptVoice, voiceActive, holdingVoice]);
 
   function chooseAuto(index: number) {
     const state = autoSelection.current;
@@ -593,8 +597,8 @@ export function CommentedViewer({
     window.getSelection()?.removeAllRanges();
     if (id !== "list") input.current?.focus({ preventScroll: true });
   }
-  /** `background` saves without touching whatever the reader has open, and leaves errors to the caller. */
-  async function submit(operation: CommentOperation, stamp?: ReviewStamp, background = false): Promise<ReviewSaveResult> {
+  /** `background` saves without touching whatever the reader has open, and leaves errors to the caller. Aborted means the reader left. */
+  async function submit(operation: CommentOperation, stamp?: ReviewStamp, background?: AbortSignal): Promise<ReviewSaveResult> {
     const mark = operation.action === "draw" || operation.action === "pin";
     function fail(message: string, conflict = false): ReviewSaveResult {
       if (!background) setError(message);
@@ -625,6 +629,7 @@ export function CommentedViewer({
         if (!mark && isNoteSwitchedResponse(response.status, data)) return { status: "conflict", message };
         return fail(message, response.status === 409 || response.status === 404);
       }
+      if (background?.aborted) return { status: "saved" }; // An open editor must not be reset.
       const next = data as Snapshot;
       readVersion.current++;
       setSnapshot(next);
@@ -662,12 +667,18 @@ export function CommentedViewer({
       });
   }
   /** Posts a transcript where V was pressed. The words are never dropped: if they can't be saved, they come back. */
-  async function placeVoice(target: VoiceTarget, text: string): Promise<string | void> {
+  async function placeVoice(target: VoiceTarget, text: string, { signal, review }: { signal: AbortSignal; review: boolean }): Promise<string | void> {
+    const wait = () => new Promise(resolve => setTimeout(resolve, 50));
+    // Image marks are tied to the revision they start on, so never save underneath one.
+    while (!signal.aborted && (current.current.pinDraft || document.querySelector(".image-review"))) await wait();
     const deadline = performance.now() + 15_000;
-    while ((writing.current || current.current.busy) && performance.now() < deadline)
-      await new Promise(resolve => setTimeout(resolve, 50));
+    while (!signal.aborted && (writing.current || current.current.busy) && performance.now() < deadline) await wait();
+    if (signal.aborted) return;
     if (current.current.content !== target.content) return `The note changed, so this wasn't placed: “${text}”`;
-    const result = await current.current.submit({ action: "create", start: target.start, end: target.end, text }, undefined, true);
+    const result: ReviewSaveResult = review
+      ? { status: "error", message: "Two-minute limit reached. Check this before sending." }
+      : await current.current.submit({ action: "create", start: target.start, end: target.end, text }, undefined, signal);
+    if (signal.aborted) return;
     const { selection: now, open: compose } = current.current;
     if (result.status === "saved") {
       if (now?.start === target.start && now.end === target.end && !emojiOpenRef.current && !dialog.current?.open)

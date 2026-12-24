@@ -2,25 +2,30 @@ import { createHash } from "node:crypto";
 import { storagePrefix } from "./namespace";
 import { redis } from "./redis";
 
-/** 2 MB holds a full two-minute hold at every browser's default bitrate. */
-export const MAX_AUDIO_BYTES = 2_000_000;
+/** Twice what a two-minute hold takes at the 32 kbps the recorder asks for. */
+export const MAX_AUDIO_BYTES = 1_000_000;
 /** Speech recognition through Vercel AI Gateway, billed per second of audio. */
 export const TRANSCRIPTION_MODEL = "openai/gpt-transcribe";
 const GATEWAY = "https://ai-gateway.vercel.sh";
 const TIMEOUT_MS = 40_000;
 /** Notes are free to create, so a valid note alone must not buy unlimited transcription. */
-export const HOURLY_LIMIT = 120;
+export const HOURLY_LIMIT = 60;
+/** Across everyone. */
+export const DAILY_LIMIT = 500;
 
 const LIMIT_SCRIPT = `
-local n = redis.call('INCR', ARGV[1])
-if n == 1 then redis.call('EXPIRE', ARGV[1], 3600) end
-return n
+local hour = redis.call('INCR', ARGV[1])
+if hour == 1 then redis.call('EXPIRE', ARGV[1], 3600) end
+if hour > tonumber(ARGV[3]) then return 1 end
+local day = redis.call('INCR', ARGV[2])
+if day == 1 then redis.call('EXPIRE', ARGV[2], 86400) end
+return day > tonumber(ARGV[4]) and 1 or 0
 `;
 
 export async function overTranscriptionLimit(client: string): Promise<boolean> {
   const id = createHash("sha256").update(client).digest("hex").slice(0, 32);
-  const count = await redis.eval<string[], number>(LIMIT_SCRIPT, [], [`${storagePrefix()}trl:${id}`]);
-  return Number(count) > HOURLY_LIMIT;
+  const prefix = `${storagePrefix()}trl:`;
+  return Number(await redis.eval<string[], number>(LIMIT_SCRIPT, [], [prefix + id, `${prefix}all`, String(HOURLY_LIMIT), String(DAILY_LIMIT)])) === 1;
 }
 
 export type Transcription =
@@ -37,6 +42,7 @@ export async function transcribe(audio: Uint8Array, mediaType: string, token: st
         Authorization: `Bearer ${token}`,
         "Content-Type": "application/json",
         "ai-gateway-protocol-version": "0.0.1",
+        "ai-gateway-auth-method": "oidc",
         "ai-transcription-model-specification-version": "4",
         "ai-model-id": TRANSCRIPTION_MODEL,
       },
