@@ -9,7 +9,7 @@ const MIN_HOLD_MS = 300;
 /** A lost keyup can't leave the microphone open longer than this, and what it heard isn't posted unseen. */
 const MAX_HOLD_MS = 120_000;
 const NOTICE_MS = 8_000;
-/** On screen for less than this, a notice hasn't been read, so the next hold keeps it. */
+/** A notice carrying someone's words, on screen for less than this, hasn't been read, so the next hold keeps it. */
 const SEEN_MS = 1_500;
 
 /** Browsers record WebM or MP4, which the transcription model doesn't take. Decoding also resamples. */
@@ -60,24 +60,26 @@ export function useVoiceHold<T>(options: Options<T>) {
   const unmount = useRef<AbortController | null>(null);
   const [phase, setPhase] = useState<"idle" | "starting" | "recording">("idle");
   const [transcribing, setTranscribing] = useState(0);
-  const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
+  const [notice, setNotice] = useState<{ text: string; error: boolean; words?: boolean } | null>(null);
 
   const seen = useRef(true);
 
   useEffect(() => {
     // Hidden behind a newer hold, it hasn't been seen yet.
     if (!notice || phase !== "idle" || transcribing) return;
-    const read = setTimeout(() => { seen.current = true; }, SEEN_MS);
+    const read = setTimeout(() => { seen.current = true; }, notice.words ? SEEN_MS : 0);
     // Longer notices carry the person's words, so leave time to read or copy them.
     const timer = setTimeout(() => setNotice(null), Math.max(NOTICE_MS, notice.text.length * 100));
     return () => { clearTimeout(read); clearTimeout(timer); };
   }, [notice, phase, transcribing]);
 
   /** Errors nobody has seen yet pile up rather than replace each other: one may hold the only copy of someone's words. */
-  const fail = useCallback((text: string) => {
+  const fail = useCallback((text: string, words = false) => {
     const unseen = !seen.current;
     seen.current = false;
-    setNotice(current => ({ text: unseen && current?.error && current.text !== text ? `${current.text} ${text}` : text, error: true }));
+    setNotice(current => unseen && current?.error && current.text !== text
+      ? { text: `${current.text} ${text}`, error: true, words: words || current.words }
+      : { text, error: true, words });
   }, []);
 
   /** Ends the current hold and turns the microphone off. */
@@ -111,7 +113,7 @@ export function useVoiceHold<T>(options: Options<T>) {
       const text = typeof data.text === "string" ? data.text.trim() : "";
       if (!text) return fail("Didn't catch that. Hold V and try again.");
       const problem = await latest.current.place(target, text, { signal, review });
-      if (problem && !signal.aborted) fail(problem);
+      if (problem && !signal.aborted) fail(problem, true);
     } catch {
       if (!signal.aborted) fail("Couldn't transcribe that. Try again.");
     } finally {

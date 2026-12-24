@@ -141,8 +141,8 @@ export function CommentedViewer({
   const reviewStamp = currentSnapshot?.review_note ? { rev, note: currentSnapshot.review_note } : null;
   const openCount = threads.filter((t) => !t.resolved).length;
   // What a voice comment needs once its transcript arrives, several renders after V went down.
-  const current = useRef({ content, busy, selection, pinDraft, submit, open });
-  useEffect(() => { current.current = { content, busy, selection, pinDraft, submit, open }; });
+  const current = useRef({ content, busy, active, selection, pinDraft, submit, open });
+  useEffect(() => { current.current = { content, busy, active, selection, pinDraft, submit, open }; });
   const blocks = useMemo(() => reactionBlocksFromMarkdown(markdown), [markdown]);
   const visibleResponses = snapshot?.rev === rev ? snapshot.responses : initialResponses;
   const load = useCallback(
@@ -379,7 +379,7 @@ export function CommentedViewer({
         if (!v) return;
         // A fresh press means the last keyup went missing, so ask before posting whatever it heard since.
         event.preventDefault();
-        if (!event.repeat) releaseVoice(true);
+        if (!event.repeat) { voiceKey.current = event.code; releaseVoice(true); }
         return;
       }
       if (event.key === "Escape" && emojiOpenRef.current) {
@@ -684,11 +684,12 @@ export function CommentedViewer({
       await wait();
     }
     if (signal.aborted) return;
-    // An open sheet would cover the words, so they wait for it to close.
-    const uncovered = async () => { while (!signal.aborted && dialog.current?.open) await wait(); };
+    // An open sheet would cover the words, so they wait for it to close, and for its close event to clear up.
+    const uncovered = async () => { while (!signal.aborted && (dialog.current?.open || current.current.active)) await wait(); };
+    const changed = `The note changed, so this wasn't placed: “${text}”`;
     if (current.current.content !== target.content) {
       await uncovered();
-      return `The note changed, so this wasn't placed: “${text}”`;
+      return changed;
     }
     const result: ReviewSaveResult = review
       ? { status: "error", message: "This recording ran long. Check it before sending." }
@@ -702,6 +703,7 @@ export function CommentedViewer({
     }
     await uncovered();
     if (signal.aborted) return;
+    if (current.current.content !== target.content) return changed;
     current.current.open("new", { left: target.x, bottom: target.y + target.size });
     setSelection(target);
     setDraft(text);

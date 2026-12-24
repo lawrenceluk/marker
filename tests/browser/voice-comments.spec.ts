@@ -45,6 +45,10 @@ async function openNote(page: Page, replies: unknown[], text = content) {
   return {
     comments: async () => (await (await page.request.get(`/api/comments?key=${key}&status=all`)).json()).comments,
     calls: async () => (await page.request.get(`${MOCK}/calls`)).json(),
+    edit: async (next: string) => {
+      const { rev } = await (await page.request.get(`/api/comments?key=${key}`)).json();
+      expect((await page.request.post("/api/content", { data: { key, if_rev: rev, content: next } })).ok()).toBe(true);
+    },
     addComment: async () => {
       const { rev } = await (await page.request.get(`/api/comments?key=${key}`)).json();
       await page.request.post("/api/comments", { data: { key, if_rev: rev, operations: [{ action: "create", start: 2, end: 11, text: "From an agent" }] } });
@@ -202,7 +206,6 @@ test("an empty or failed transcript, a tap, or leaving the window posts nothing 
     await page.keyboard.up("v");
     await expect(page.getByRole("alert").filter({ hasText: message })).toBeVisible();
   }
-  await page.waitForTimeout(1_600); // Long enough on screen to count as read, so the tap's hint may replace it.
   await page.keyboard.down("v");
   await expect(status(page)).toHaveAttribute("data-state", "recording");
   await page.keyboard.up("v");
@@ -292,19 +295,48 @@ test("words that can't be saved wait behind an open comment, then get the compos
   await expect(page.getByLabel("Comment as You")).toHaveValue("Keep my words");
   await expect(page.locator(".comment-quote")).toHaveText("a little text");
   await expect(page.locator("dialog").getByRole("alert")).toContainText("Storage is down");
+  await expect(page.getByRole("button", { name: "Send comment" })).toBeEnabled();
 });
 
-test("a problem flashed between two holds is still there after the second", async ({ page }) => {
-  const problems = ["First problem.", "Second problem."];
-  await page.route("**/api/transcribe*", route => route.fulfill({ status: 502, json: { error: problems.shift() } }));
-  await openNote(page, []);
+test("words the note moved away from stay up through the next hold", async ({ page }) => {
+  const note = await openNote(page, [{ text: "Keep my words", delay: 3_000 }, { status: 429 }]);
   await select(page, "a little text");
   await hold(page);
   await page.keyboard.up("v");
-  await expect(status(page)).toContainText("First problem.");
+  await note.edit(content.replace("Try", "Now try"));
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await page.getByRole("button", { name: "Note updated · Refresh" }).click();
+  await expect(status(page)).toContainText("wasn't placed: “Keep my words”");
+  await select(page, "Another");
   await hold(page);
   await page.keyboard.up("v");
-  await expect(status(page)).toContainText("First problem. Second problem.");
+  await expect(status(page)).toContainText("wasn't placed: “Keep my words” Couldn't transcribe that");
+  expect(await note.comments()).toEqual([]);
+});
+
+test("a retry that works leaves no old error behind", async ({ page }) => {
+  await openNote(page, [{ text: "" }, { text: "Second try" }]);
+  await select(page, "a little text");
+  await hold(page);
+  await page.keyboard.up("v");
+  await expect(status(page)).toContainText("Didn't catch that");
+  await hold(page);
+  await page.keyboard.up("v");
+  await expect(page.getByRole("button", { name: "Comments (1 open)", exact: true })).toBeVisible();
+  await expect(status(page)).toHaveCount(0);
+});
+
+test("a second press after a lost keyup asks first, and holding it types nothing", async ({ page }) => {
+  const note = await openNote(page, [{ text: "Was I heard?" }]);
+  await select(page, "a little text");
+  await hold(page);
+  // Playwright calls any press of a held key a repeat, so the fresh one is synthetic.
+  await page.evaluate(() => document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "v", code: "KeyV", bubbles: true, cancelable: true })));
+  await expect(page.getByLabel("Comment as You")).toBeFocused();
+  await expect(page.getByLabel("Comment as You")).toHaveValue("Was I heard?");
+  await page.keyboard.down("v");
+  await expect(page.getByLabel("Comment as You")).toHaveValue("Was I heard?");
+  expect(await note.comments()).toEqual([]);
 });
 
 test("an image open for marking holds the save, so ink keeps its revision", async ({ page }) => {
