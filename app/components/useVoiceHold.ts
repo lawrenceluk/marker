@@ -9,6 +9,8 @@ const MIN_HOLD_MS = 300;
 /** A lost keyup can't leave the microphone open longer than this, and what it heard isn't posted unseen. */
 const MAX_HOLD_MS = 120_000;
 const NOTICE_MS = 8_000;
+/** On screen for less than this, a notice hasn't been read, so the next hold keeps it. */
+const SEEN_MS = 1_500;
 
 /** Browsers record WebM or MP4, which the transcription model doesn't take. Decoding also resamples. */
 async function toWav(recording: Blob) {
@@ -65,10 +67,10 @@ export function useVoiceHold<T>(options: Options<T>) {
   useEffect(() => {
     // Hidden behind a newer hold, it hasn't been seen yet.
     if (!notice || phase !== "idle" || transcribing) return;
-    seen.current = true;
+    const read = setTimeout(() => { seen.current = true; }, SEEN_MS);
     // Longer notices carry the person's words, so leave time to read or copy them.
     const timer = setTimeout(() => setNotice(null), Math.max(NOTICE_MS, notice.text.length * 100));
-    return () => clearTimeout(timer);
+    return () => { clearTimeout(read); clearTimeout(timer); };
   }, [notice, phase, transcribing]);
 
   /** Errors nobody has seen yet pile up rather than replace each other: one may hold the only copy of someone's words. */

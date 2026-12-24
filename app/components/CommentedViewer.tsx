@@ -128,6 +128,7 @@ export function CommentedViewer({
   const popoverTop = useRef(0);
   const actions = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
+  const voiceKey = useRef("");
   const { phase: voicePhase, transcribing, notice: voiceNotice, press: pressVoice, release: releaseVoice, cancel: cancelVoice,
     interrupt: interruptVoice, active: voiceActive, holding: holdingVoice } = useVoiceHold<VoiceTarget>({ noteFetch, place: placeVoice });
   const currentSnapshot = snapshot?.rev === rev && snapshot.content === content ? snapshot : null;
@@ -363,6 +364,11 @@ export function CommentedViewer({
       settle();
     }
     function keyboard(event: KeyboardEvent) {
+      // A recording can end with V still down. Its repeats must not type into the composer that opens.
+      if (voiceKey.current && event.code === voiceKey.current) {
+        if (event.type === "keyup" || !event.repeat) voiceKey.current = "";
+        else if (!holdingVoice()) { event.preventDefault(); return; }
+      }
       // While V is held it owns the keyboard: its keyup finishes even if focus moved, Escape cancels.
       if (holdingVoice()) {
         const v = holdingVoice(event.code);
@@ -392,6 +398,7 @@ export function CommentedViewer({
         if (event.key.toLowerCase() === "v") {
           event.preventDefault();
           if (event.repeat) return;
+          voiceKey.current = event.code;
           const { selection: placed, content: source } = current.current;
           void pressVoice({ x: placed?.x ?? 0, y: placed?.y ?? 0, size: GROUP_HEIGHT, ...shown, text: window.getSelection()?.toString() ?? "", content: source }, event.code);
           return;
@@ -677,19 +684,25 @@ export function CommentedViewer({
       await wait();
     }
     if (signal.aborted) return;
-    if (current.current.content !== target.content) return `The note changed, so this wasn't placed: “${text}”`;
+    // An open sheet would cover the words, so they wait for it to close.
+    const uncovered = async () => { while (!signal.aborted && dialog.current?.open) await wait(); };
+    if (current.current.content !== target.content) {
+      await uncovered();
+      return `The note changed, so this wasn't placed: “${text}”`;
+    }
     const result: ReviewSaveResult = review
       ? { status: "error", message: "This recording ran long. Check it before sending." }
       : await current.current.submit({ action: "create", start: target.start, end: target.end, text }, undefined, signal);
     if (signal.aborted) return;
-    const { selection: now, open: compose } = current.current;
     if (result.status === "saved") {
+      const { selection: now } = current.current;
       if (now?.start === target.start && now.end === target.end && !emojiOpenRef.current && !dialog.current?.open)
         window.getSelection()?.removeAllRanges();
       return;
     }
-    if (dialog.current?.open) return `${result.message} You said: “${text}”`;
-    compose("new", { left: target.x, bottom: target.y + target.size });
+    await uncovered();
+    if (signal.aborted) return;
+    current.current.open("new", { left: target.x, bottom: target.y + target.size });
     setSelection(target);
     setDraft(text);
     setError(result.message);

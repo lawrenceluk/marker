@@ -153,6 +153,14 @@ test("the two-minute limit turns the microphone off and asks before posting", as
   await hold(page);
   await page.clock.fastForward(120_000);
   await expect(page.getByLabel("Comment as You")).toHaveValue("A long ramble");
+  // V is still down: its repeats don't type, but a fresh press does.
+  await expect(page.getByLabel("Comment as You")).toBeFocused();
+  await page.keyboard.down("v");
+  await expect(page.getByLabel("Comment as You")).toHaveValue("A long ramble");
+  await page.keyboard.up("v");
+  await page.getByLabel("Comment as You").press("End");
+  await page.keyboard.press("v");
+  await expect(page.getByLabel("Comment as You")).toHaveValue("A long ramblev");
   expect(await microphones(page)).toEqual(["ended"]);
   expect(await note.comments()).toEqual([]);
 });
@@ -194,6 +202,7 @@ test("an empty or failed transcript, a tap, or leaving the window posts nothing 
     await page.keyboard.up("v");
     await expect(page.getByRole("alert").filter({ hasText: message })).toBeVisible();
   }
+  await page.waitForTimeout(1_600); // Long enough on screen to count as read, so the tap's hint may replace it.
   await page.keyboard.down("v");
   await expect(status(page)).toHaveAttribute("data-state", "recording");
   await page.keyboard.up("v");
@@ -264,6 +273,38 @@ test("when the note moved on, the transcript opens in the composer instead of va
   await expect(page.locator(".comment-quote")).toHaveText("a little text");
   await expect(page.locator("dialog").getByRole("alert")).toContainText("Note or comments changed");
   expect(await note.comments()).toHaveLength(1);
+});
+
+test("words that can't be saved wait behind an open comment, then get the composer", async ({ page }) => {
+  await page.route("**/api/comments*", route => route.request().method() === "POST"
+    ? route.fulfill({ status: 500, json: { error: "Storage is down" } }) : route.fallback());
+  const note = await openNote(page, [{ text: "Keep my words", delay: 800 }]);
+  await select(page, "a little text");
+  await hold(page);
+  await page.keyboard.up("v");
+  await select(page, "Another");
+  await page.keyboard.press("c");
+  await page.getByLabel("Comment as You").fill("Half typed");
+  await expect.poll(async () => (await note.calls()).length).toBe(1);
+  await page.waitForTimeout(1_200);
+  await expect(page.getByLabel("Comment as You")).toHaveValue("Half typed");
+  await page.locator("dialog").evaluate((sheet: HTMLDialogElement) => sheet.close());
+  await expect(page.getByLabel("Comment as You")).toHaveValue("Keep my words");
+  await expect(page.locator(".comment-quote")).toHaveText("a little text");
+  await expect(page.locator("dialog").getByRole("alert")).toContainText("Storage is down");
+});
+
+test("a problem flashed between two holds is still there after the second", async ({ page }) => {
+  const problems = ["First problem.", "Second problem."];
+  await page.route("**/api/transcribe*", route => route.fulfill({ status: 502, json: { error: problems.shift() } }));
+  await openNote(page, []);
+  await select(page, "a little text");
+  await hold(page);
+  await page.keyboard.up("v");
+  await expect(status(page)).toContainText("First problem.");
+  await hold(page);
+  await page.keyboard.up("v");
+  await expect(status(page)).toContainText("First problem. Second problem.");
 });
 
 test("an image open for marking holds the save, so ink keeps its revision", async ({ page }) => {
