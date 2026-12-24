@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startRedisRest } from "./redis-rest";
 import { R2_TEST_ENV, startR2Mock } from "./r2-mock";
+import { startTranscriberMock } from "./transcriber-mock";
 
 // HTTPS matches production's Secure cookies, including WebKit's strict handling.
 const certDir = mkdtempSync(join(tmpdir(), "marker-tls-"));
@@ -33,6 +34,7 @@ execFileSync(
 const fixture = await startRedisRest(17380);
 // Served through the HTTPS proxy below, as presigned URLs must be same-scheme for the page.
 const r2 = await startR2Mock({ port: 17383, basePath: "/__r2", cors: true });
+const transcriber = await startTranscriberMock(17384);
 const app = spawn(
   process.execPath,
   ["node_modules/next/dist/bin/next", "start", "--port", "17381"],
@@ -48,6 +50,8 @@ const app = spawn(
       R2_ENDPOINT: "https://127.0.0.1:17382/__r2",
       // The proxy's certificate is self-signed; only server-side R2 calls (deletes, base64 puts) need this.
       NODE_TLS_REJECT_UNAUTHORIZED: "0",
+      TRANSCRIBE_URL: transcriber.url,
+      TRANSCRIBE_SECRET: "synthetic-test-only",
       CRON_SECRET: "browser-test-cron-secret",
       EMBED_PARENT_ORIGINS: "https://127.0.0.1:17382",
     },
@@ -86,6 +90,7 @@ async function close() {
   app.kill();
   await fixture.close();
   await r2.close();
+  await transcriber.close();
   rmSync(certDir, { recursive: true, force: true });
   process.exit(0);
 }

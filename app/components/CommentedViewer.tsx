@@ -26,6 +26,7 @@ import { reactionBlocksFromMarkdown, type ResponseEntry } from "../lib/reactionB
 import { DEFAULT_EMOJI } from "../lib/emoji-suggestions";
 import { apiErrorMessage, isNoteSwitchedResponse, readJsonSafe } from "../lib/noteClient";
 import { useNoteSession } from "./NoteSession";
+import { useVoiceHold } from "./useVoiceHold";
 import { ImageReviewContext, type ReviewPinDraft, type ReviewSaveResult, type ReviewStamp } from "./ImageReviewCanvas";
 import type { ImageStroke } from "../lib/image-review";
 
@@ -54,6 +55,8 @@ type Selection = {
   above?: boolean;
   text: string;
 };
+/** Where a voice comment goes, fixed when V goes down. */
+type VoiceTarget = Selection & { content: string };
 /** Regions that own their taps; React events from the portaled lightbox still bubble here. */
 const TAP_IGNORE = ".note-image, .note-image-placeholder, .note-lightbox, .note-embed, .note-embed-dialog";
 
@@ -125,6 +128,9 @@ export function CommentedViewer({
   const popoverTop = useRef(0);
   const actions = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
+  const voiceKey = useRef("");
+  const { phase: voicePhase, transcribing, notice: voiceNotice, press: pressVoice, release: releaseVoice, cancel: cancelVoice,
+    interrupt: interruptVoice, active: voiceActive, holding: holdingVoice } = useVoiceHold<VoiceTarget>({ noteFetch, place: placeVoice });
   const currentSnapshot = snapshot?.rev === rev && snapshot.content === content ? snapshot : null;
   // A new draft is fine during refresh. Its write must not invalidate the
   // in-flight read that replaces the old snapshot and releases the rail.
@@ -134,6 +140,9 @@ export function CommentedViewer({
   const thread = threads.find((t) => t.id === active);
   const reviewStamp = currentSnapshot?.review_note ? { rev, note: currentSnapshot.review_note } : null;
   const openCount = threads.filter((t) => !t.resolved).length;
+  // What a voice comment needs once its transcript arrives, several renders after V went down.
+  const current = useRef({ content, busy, active, selection, pinDraft, submit, open });
+  useEffect(() => { current.current = { content, busy, active, selection, pinDraft, submit, open }; });
   const blocks = useMemo(() => reactionBlocksFromMarkdown(markdown), [markdown]);
   const visibleResponses = snapshot?.rev === rev ? snapshot.responses : initialResponses;
   const load = useCallback(
@@ -355,6 +364,24 @@ export function CommentedViewer({
       settle();
     }
     function keyboard(event: KeyboardEvent) {
+      // A recording can end with V still down. Its repeats must not type into the composer that opens.
+      if (voiceKey.current && event.code === voiceKey.current) {
+        if (event.type === "keyup" || !event.repeat) voiceKey.current = "";
+        else if (!holdingVoice()) { event.preventDefault(); return; }
+      }
+      // While V is held it owns the keyboard: its keyup finishes even if focus moved, Escape cancels.
+      if (holdingVoice()) {
+        const v = holdingVoice(event.code);
+        if (event.type === "keyup") { if (v) releaseVoice(); return; }
+        if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); cancelVoice(); return; }
+        // macOS never sends V's keyup while Command is down.
+        if (event.key === "Meta") { interruptVoice(); return; }
+        if (!v) return;
+        // A fresh press means the last keyup went missing, so ask before posting whatever it heard since.
+        event.preventDefault();
+        if (!event.repeat) { voiceKey.current = event.code; releaseVoice(true); }
+        return;
+      }
       if (event.key === "Escape" && emojiOpenRef.current) {
         emojiOpenRef.current = false;
         setEmojiOpen(false);
@@ -367,6 +394,15 @@ export function CommentedViewer({
       if (event.type === "keydown" && shown && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey &&
         !event.isComposing && !dialog.current?.open && !emojiOpenRef.current &&
         !(event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable]"))) {
+        // Hold V to speak a comment.
+        if (event.key.toLowerCase() === "v") {
+          event.preventDefault();
+          if (event.repeat) return;
+          voiceKey.current = event.code;
+          const { selection: placed, content: source } = current.current;
+          void pressVoice({ x: placed?.x ?? 0, y: placed?.y ?? 0, size: GROUP_HEIGHT, ...shown, text: window.getSelection()?.toString() ?? "", content: source }, event.code);
+          return;
+        }
         const button = document.querySelector<HTMLButtonElement>({ c: ".comment-selection", e: ".emoji-selection" }[event.key.toLowerCase()] ?? ":not(*)");
         if (button) {
           event.preventDefault();
@@ -383,6 +419,11 @@ export function CommentedViewer({
     function cancel() {
       held = keyHeld = false;
       hide();
+    }
+    function blur() {
+      // The microphone prompt takes focus. Keep the selection so V can be held again.
+      if (voiceActive()) interruptVoice();
+      else cancel();
     }
     function pointerCancel(event: PointerEvent) {
       // iOS can hand a long press to native selection before the finger lifts.
@@ -424,7 +465,7 @@ export function CommentedViewer({
     document.addEventListener("touchcancel", touchCancel, true);
     document.addEventListener("keydown", keyboard, true);
     document.addEventListener("keyup", keyboard, true);
-    window.addEventListener("blur", cancel);
+    window.addEventListener("blur", blur);
     window.addEventListener("scroll", scroll, true);
     window.addEventListener("resize", viewport);
     window.visualViewport?.addEventListener("resize", viewport);
@@ -444,13 +485,13 @@ export function CommentedViewer({
       document.removeEventListener("touchcancel", touchCancel, true);
       document.removeEventListener("keydown", keyboard, true);
       document.removeEventListener("keyup", keyboard, true);
-      window.removeEventListener("blur", cancel);
+      window.removeEventListener("blur", blur);
       window.removeEventListener("scroll", scroll, true);
       window.removeEventListener("resize", viewport);
       window.visualViewport?.removeEventListener("resize", viewport);
       window.visualViewport?.removeEventListener("scroll", viewport);
     };
-  }, []);
+  }, [pressVoice, releaseVoice, cancelVoice, interruptVoice, voiceActive, holdingVoice]);
 
   function chooseAuto(index: number) {
     const state = autoSelection.current;
@@ -563,10 +604,11 @@ export function CommentedViewer({
     window.getSelection()?.removeAllRanges();
     if (id !== "list") input.current?.focus({ preventScroll: true });
   }
-  async function submit(operation: CommentOperation, stamp?: ReviewStamp): Promise<ReviewSaveResult> {
+  /** `background` saves without touching whatever the reader has open, and leaves errors to the caller. Aborted means the reader left. */
+  async function submit(operation: CommentOperation, stamp?: ReviewStamp, background?: AbortSignal): Promise<ReviewSaveResult> {
     const mark = operation.action === "draw" || operation.action === "pin";
     function fail(message: string, conflict = false): ReviewSaveResult {
-      setError(message);
+      if (!background) setError(message);
       return { status: conflict ? "conflict" : "error", message };
     }
     if (writing.current) return fail("Another change is saving. Try again in a moment.");
@@ -575,7 +617,7 @@ export function CommentedViewer({
     writing.current = true;
     readVersion.current++;
     setSaving(true);
-    setError("");
+    if (!background) setError("");
     try {
       const response = await noteFetch("/api/comments", {
         method: "POST",
@@ -594,11 +636,12 @@ export function CommentedViewer({
         if (!mark && isNoteSwitchedResponse(response.status, data)) return { status: "conflict", message };
         return fail(message, response.status === 409 || response.status === 404);
       }
+      if (background?.aborted) return { status: "saved" }; // An open editor must not be reset.
       const next = data as Snapshot;
       readVersion.current++;
       setSnapshot(next);
       await onChange(next.content, next.rev, next.responses, next.front_matter);
-      if (operation.action === "draw") return { status: "saved" };
+      if (operation.action === "draw" || background) return { status: "saved" };
       setDraft("");
       setSelection(null);
       emojiOpenRef.current = false;
@@ -629,6 +672,42 @@ export function CommentedViewer({
         end: selection.end,
         text: draft,
       });
+  }
+  /** Posts a transcript where V was pressed. The words are never dropped: if they can't be saved, they come back. */
+  async function placeVoice(target: VoiceTarget, text: string, { signal, review }: { signal: AbortSignal; review: boolean }): Promise<string | void> {
+    const wait = () => new Promise(resolve => setTimeout(resolve, 50));
+    // Image marks are tied to the revision they start on, so never save underneath one.
+    const marking = () => current.current.pinDraft || document.querySelector(".image-review");
+    let deadline = performance.now() + 15_000;
+    while (!signal.aborted && (marking() || ((writing.current || current.current.busy) && performance.now() < deadline))) {
+      if (marking()) deadline = performance.now() + 15_000;
+      await wait();
+    }
+    if (signal.aborted) return;
+    // An open sheet would cover the words, so they wait for it to close, and for its close event to clear up.
+    const uncovered = async () => { while (!signal.aborted && (dialog.current?.open || current.current.active)) await wait(); };
+    const changed = `The note changed, so this wasn't placed: “${text}”`;
+    if (current.current.content !== target.content) {
+      await uncovered();
+      return changed;
+    }
+    const result: ReviewSaveResult = review
+      ? { status: "error", message: "This recording ran long. Check it before sending." }
+      : await current.current.submit({ action: "create", start: target.start, end: target.end, text }, undefined, signal);
+    if (signal.aborted) return;
+    if (result.status === "saved") {
+      const { selection: now } = current.current;
+      if (now?.start === target.start && now.end === target.end && !emojiOpenRef.current && !dialog.current?.open)
+        window.getSelection()?.removeAllRanges();
+      return;
+    }
+    await uncovered();
+    if (signal.aborted) return;
+    if (current.current.content !== target.content) return changed;
+    current.current.open("new", { left: target.x, bottom: target.y + target.size });
+    setSelection(target);
+    setDraft(text);
+    setError(result.message);
   }
   function sendEmoji(emoji: string) {
     if (!selection || busy) return;
@@ -771,6 +850,14 @@ export function CommentedViewer({
           </div>
         : <span role="status" className="sr-only">{reactionBusy || Object.keys(reactionDrafts).length ? "Saving choices…" : "Choices saved"}</span>)}
       {pending && !active && <span className="tap-pending" role="status" aria-label="Choosing quote" style={{ left: pending.x, top: pending.y }} />}
+      {(voicePhase !== "idle" || transcribing || voiceNotice) && (() => {
+        const state = voicePhase !== "idle" ? voicePhase : transcribing ? "transcribing" : "notice";
+        return <div className="note-toast voice-status" data-state={state} data-tone={state === "notice" && voiceNotice?.error ? "error" : undefined} role={state === "notice" ? "alert" : "status"}>
+          {state !== "notice" && <span className="voice-dot" aria-hidden="true" />}
+          <span className="note-toast-message">{state === "starting" ? "Starting microphone…" : state === "recording" ? "Listening… release V to comment, Esc to cancel"
+            : state === "transcribing" ? "Transcribing…" : voiceNotice?.text}</span>
+        </div>;
+      })()}
       <div ref={actions} className="contents">{selection && !active && (() => {
         // Desktop shows a floating group. Coarse pointers get the bottom bar.
         const coarse = window.matchMedia("(pointer: coarse)").matches;
