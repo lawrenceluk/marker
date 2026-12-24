@@ -4,6 +4,7 @@ import { requireNoteKey } from "@/app/lib/noteApi";
 import { readNote } from "@/app/lib/notes";
 import { applyNoIndexHeaders } from "@/app/lib/robots";
 import { MAX_AUDIO_BYTES, overTranscriptionLimit, transcribe } from "@/app/lib/transcribe";
+import { isVoiceWav } from "@/app/lib/wav";
 
 export const maxDuration = 60;
 
@@ -29,22 +30,20 @@ async function boundedAudio(request: Request): Promise<Uint8Array | null> {
   return Buffer.concat(chunks);
 }
 
-/** Raw audio in, `{text}` out. Same note authorization as comments. The audio is never stored. */
+/** A WAV from encodeWav in, `{text}` out. Same note authorization as comments. The audio is never stored. */
 export async function POST(request: NextRequest) {
   const resolved = requireNoteKey(request, null);
   if (!resolved.ok) return json(resolved.body, resolved.status);
-  const mediaType = request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() ?? "";
-  if (!/^audio\/[a-z0-9.+-]+$/.test(mediaType)) return json({ error: "Send an audio recording" }, 415);
   const audio = await boundedAudio(request);
   if (!audio) return json({ error: "Recording is too long" }, 413);
-  if (!audio.length) return json({ error: "Recording is empty" }, 400);
+  if (!isVoiceWav(audio)) return json({ error: "Send a 16 kHz mono 16-bit WAV recording" }, 415);
   if (!(await readNote(resolved.key, true))) return json({ error: "Note not found" }, 404);
   // Vercel attaches this project's short-lived identity to each request, so there is no key to keep.
   const token = request.headers.get("x-vercel-oidc-token") || process.env.VERCEL_OIDC_TOKEN;
   if (!token) return json({ error: "Voice comments aren't available here" }, 503);
   if (await overTranscriptionLimit(clientFingerprint(request.headers)))
     return json({ error: "Too many voice comments. Try again later." }, 429);
-  const result = await transcribe(audio, mediaType, token);
+  const result = await transcribe(audio, token);
   if (!result.ok) {
     console.error("Transcription failed:", result.reason);
     return json({ error: "Couldn't transcribe that. Try again.", reason: result.reason }, 502);

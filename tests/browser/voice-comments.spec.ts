@@ -97,8 +97,10 @@ test("hold V → speak → release posts one comment on the exact selection, twi
     .toEqual([["Another", [["You", "Second thought."]]], ["a little text", [["You", "Say which text."]]]]);
   const calls = await note.calls();
   expect(calls).toHaveLength(2);
-  expect(calls[0].mediaType).toBe("audio/webm");
-  expect(calls[0].bytes).toBeGreaterThan(1000);
+  expect(calls[0]).toMatchObject({ mediaType: "audio/wav", zeroDataRetention: true });
+  // 32,000 bytes a second: the whole hold arrived, decoded, at the right rate.
+  expect(calls[0].bytes).toBeGreaterThan(16_000);
+  expect(calls[0].bytes).toBeLessThan(96_000);
 });
 
 test("the range is fixed when V goes down, whatever the page does next", async ({ page }) => {

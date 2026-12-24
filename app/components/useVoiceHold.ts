@@ -2,12 +2,22 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiErrorMessage, readJsonSafe } from "../lib/noteClient";
+import { encodeWav, WAV_RATE } from "../lib/wav";
 
 /** Shorter than this is a tap, not speech. */
 const MIN_HOLD_MS = 300;
 /** A lost keyup can't leave the microphone open longer than this, and what it heard isn't posted unseen. */
 const MAX_HOLD_MS = 120_000;
 const NOTICE_MS = 8_000;
+
+/** Browsers record WebM or MP4, which the transcription model doesn't take. Decoding also resamples. */
+async function toWav(recording: Blob) {
+  const audio = await new OfflineAudioContext(1, 1, WAV_RATE).decodeAudioData(await recording.arrayBuffer());
+  const mono = new Float32Array(audio.length);
+  for (let channel = 0; channel < audio.numberOfChannels; channel++)
+    audio.getChannelData(channel).forEach((sample, i) => { mono[i] += sample / audio.numberOfChannels; });
+  return encodeWav(mono);
+}
 
 type Hold<T> = {
   target: T;
@@ -77,12 +87,12 @@ export function useVoiceHold<T>(options: Options<T>) {
     if (message) setNotice({ text: message, error });
   }, [end]);
 
-  const finish = useCallback(async (audio: Blob, target: T, review: boolean) => {
+  const finish = useCallback(async (recording: Blob, target: T, review: boolean) => {
     const signal = unmount.current!.signal;
     setTranscribing(count => count + 1);
     try {
       const response = await latest.current.noteFetch("/api/transcribe", {
-        method: "POST", headers: { "Content-Type": audio.type }, body: audio, cache: "no-store", signal,
+        method: "POST", headers: { "Content-Type": "audio/wav" }, body: await toWav(recording), cache: "no-store", signal,
       });
       const data = await readJsonSafe(response);
       if (signal.aborted) return;
@@ -108,8 +118,7 @@ export function useVoiceHold<T>(options: Options<T>) {
     end();
     recorder.addEventListener("stop", () => {
       current.stream?.getTracks().forEach(track => track.stop());
-      const type = (recorder.mimeType || current.chunks[0]?.type || "audio/webm").split(";")[0];
-      void finish(new Blob(current.chunks, { type }), current.target, review);
+      void finish(new Blob(current.chunks), current.target, review);
     }, { once: true });
     recorder.stop();
   }, [cancel, end, finish]);

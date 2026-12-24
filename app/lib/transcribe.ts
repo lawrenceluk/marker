@@ -1,11 +1,12 @@
 import { createHash } from "node:crypto";
 import { storagePrefix } from "./namespace";
 import { redis } from "./redis";
+import { WAV_HEADER_BYTES, WAV_RATE } from "./wav";
 
-/** Twice what a two-minute hold takes at the 32 kbps the recorder asks for. */
-export const MAX_AUDIO_BYTES = 1_000_000;
-/** Speech recognition through Vercel AI Gateway, billed per second of audio. */
-export const TRANSCRIPTION_MODEL = "openai/gpt-transcribe";
+/** A two-minute hold plus two seconds of slack; under Vercel's 4.5 MB request limit. */
+export const MAX_AUDIO_BYTES = WAV_HEADER_BYTES + WAV_RATE * 2 * 122;
+/** Speech recognition through Vercel AI Gateway, billed per second of audio. Takes WAV, not WebM or MP4. */
+export const TRANSCRIPTION_MODEL = "microsoft/mai-transcribe-2.5";
 const GATEWAY = "https://ai-gateway.vercel.sh";
 const TIMEOUT_MS = 40_000;
 /** Notes are free to create, so a valid note alone must not buy unlimited transcription. */
@@ -34,7 +35,7 @@ export type Transcription =
   | { ok: false; reason: string };
 
 /** Sends the audio once and keeps nothing: no storage, no logs, no retry. */
-export async function transcribe(audio: Uint8Array, mediaType: string, token: string): Promise<Transcription> {
+export async function transcribe(audio: Uint8Array, token: string): Promise<Transcription> {
   try {
     const response = await fetch(`${process.env.AI_GATEWAY_URL || GATEWAY}/v4/ai/transcription-model`, {
       method: "POST",
@@ -46,7 +47,12 @@ export async function transcribe(audio: Uint8Array, mediaType: string, token: st
         "ai-transcription-model-specification-version": "4",
         "ai-model-id": TRANSCRIPTION_MODEL,
       },
-      body: JSON.stringify({ audio: Buffer.from(audio).toString("base64"), mediaType }),
+      body: JSON.stringify({
+        audio: Buffer.from(audio).toString("base64"),
+        mediaType: "audio/wav",
+        // Required, not preferred: the Gateway refuses the request rather than use a provider that keeps audio.
+        providerOptions: { gateway: { zeroDataRetention: true } },
+      }),
       signal: AbortSignal.timeout(TIMEOUT_MS),
       cache: "no-store",
     });

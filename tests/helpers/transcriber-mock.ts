@@ -3,7 +3,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 
 type Reply = { status?: number; text?: string; delay?: number };
-type Call = { model?: string; mediaType: string; bytes: number };
+type Call = { model?: string; mediaType: string; bytes: number; zeroDataRetention?: boolean };
 
 export async function startTranscriberMock(port = 0) {
   let queue: Reply[] = [];
@@ -21,7 +21,7 @@ export async function startTranscriberMock(port = 0) {
     if (req.url !== "/v4/ai/transcription-model" || req.headers.authorization !== "Bearer synthetic-test-only")
       return send(401, { error: { type: "authentication_error" } });
     const body = JSON.parse(raw);
-    calls.push({ model: req.headers["ai-model-id"] as string, mediaType: body.mediaType, bytes: Buffer.from(body.audio, "base64").length });
+    calls.push({ model: req.headers["ai-model-id"] as string, mediaType: body.mediaType, bytes: Buffer.from(body.audio, "base64").length, zeroDataRetention: body.providerOptions?.gateway?.zeroDataRetention });
     const reply = queue.shift() ?? { text: "" };
     if (reply.delay) await new Promise(resolve => setTimeout(resolve, reply.delay));
     if (reply.status) return send(reply.status, { error: { type: "rate_limit_exceeded", message: "SECRET DETAIL" } });

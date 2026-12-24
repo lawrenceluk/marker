@@ -3,6 +3,9 @@ import { test } from "node:test";
 import { NextRequest } from "next/server";
 import { startRedisRest } from "./helpers/redis-rest";
 import { startTranscriberMock } from "./helpers/transcriber-mock";
+import { encodeWav } from "../app/lib/wav";
+
+const wav = encodeWav(new Float32Array(1_600).fill(0.5));
 
 test("transcription: note authorization, bounds, provider failures, rate limit, nothing stored", async () => {
   const fixture = await startRedisRest();
@@ -21,24 +24,24 @@ test("transcription: note authorization, bounds, provider failures, rate limit, 
     const { browserNoteSession } = await import("./helpers/noteSession");
     const next = (replies: unknown[]) => fetch(`${provider.url}/next`, { method: "POST", body: JSON.stringify(replies) });
     const calls = async () => (await fetch(`${provider.url}/calls`)).json();
-    const post = (options: { key?: string; body?: BodyInit; type?: string; headers?: Record<string, string>; token?: string | null; ip?: string } = {}) =>
+    const post = (options: { key?: string; body?: BodyInit; headers?: Record<string, string>; token?: string | null; ip?: string } = {}) =>
       POST(new NextRequest(`http://localhost/api/transcribe${options.key === undefined ? "?key=fixture" : options.key && `?key=${options.key}`}`, {
         method: "POST",
         headers: {
-          "Content-Type": options.type ?? "audio/webm;codecs=opus",
+          "Content-Type": "audio/wav",
           "x-forwarded-for": options.ip ?? "192.0.2.1",
           ...(options.token === null ? {} : { "x-vercel-oidc-token": options.token ?? "synthetic-test-only" }),
           ...options.headers,
         },
-        body: options.body ?? "spoken audio",
+        body: options.body ?? wav,
       }));
     await notes.writeNote("fixture", "hello world", { ifRev: 0, ttl: 90 });
 
     await next([]);
     assert.equal((await post({ key: "" })).status, 409, "no note session");
     assert.equal((await post({ key: "no-such-note" })).status, 404, "a well-formed key alone buys nothing");
-    assert.equal((await post({ type: "application/json" })).status, 415);
-    assert.equal((await post({ body: "" })).status, 400);
+    for (const body of ["", "spoken audio", wav.slice(0, 44), wav.slice(0, -2), wav.with(20, 2), wav.with(24, 1)])
+      assert.equal((await post({ body: body as BodyInit })).status, 415, "only the exact format, whose size is its duration");
     assert.equal((await post({ body: new Uint8Array(MAX_AUDIO_BYTES + 1) })).status, 413);
     assert.equal((await post({ token: null })).status, 503);
     assert.deepEqual(await calls(), [], "rejected requests never reach the provider");
@@ -54,12 +57,12 @@ test("transcription: note authorization, bounds, provider failures, rate limit, 
     const failed = await post();
     assert.equal(failed.status, 502);
     assert.deepEqual(await failed.json(), { error: "Couldn't transcribe that. Try again.", reason: "429 rate_limit_exceeded" });
-    assert.deepEqual((await calls())[0], { model: TRANSCRIPTION_MODEL, mediaType: "audio/webm", bytes: 12 });
+    assert.deepEqual((await calls())[0], { model: TRANSCRIPTION_MODEL, mediaType: "audio/wav", bytes: wav.length, zeroDataRetention: true });
     assert.deepEqual(logged, [["Transcription failed:", "429 rate_limit_exceeded"]]);
 
     const note = await notes.readNote("fixture", true);
     assert.equal(note!.rev, 1, "transcribing changes nothing on the note");
-    assert.ok(!JSON.stringify(await fixture.client.hGetAll((await fixture.client.keys("*note:fixture"))[0])).includes("audio"));
+    assert.ok(!JSON.stringify(await fixture.client.hGetAll((await fixture.client.keys("*note:fixture"))[0])).includes("RIFF"));
     const stored = await fixture.client.keys("*");
     assert.deepEqual(stored.filter((key: string) => !/note:|trl:/.test(key)), []);
 
