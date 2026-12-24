@@ -371,9 +371,9 @@ export function CommentedViewer({
         // macOS never sends V's keyup while Command is down.
         if (event.key === "Meta") { interruptVoice(); return; }
         if (!v) return;
-        // A fresh press means the last keyup went missing.
+        // A fresh press means the last keyup went missing, so ask before posting whatever it heard since.
         event.preventDefault();
-        if (!event.repeat) releaseVoice();
+        if (!event.repeat) releaseVoice(true);
         return;
       }
       if (event.key === "Escape" && emojiOpenRef.current) {
@@ -670,13 +670,16 @@ export function CommentedViewer({
   async function placeVoice(target: VoiceTarget, text: string, { signal, review }: { signal: AbortSignal; review: boolean }): Promise<string | void> {
     const wait = () => new Promise(resolve => setTimeout(resolve, 50));
     // Image marks are tied to the revision they start on, so never save underneath one.
-    while (!signal.aborted && (current.current.pinDraft || document.querySelector(".image-review"))) await wait();
-    const deadline = performance.now() + 15_000;
-    while (!signal.aborted && (writing.current || current.current.busy) && performance.now() < deadline) await wait();
+    const marking = () => current.current.pinDraft || document.querySelector(".image-review");
+    let deadline = performance.now() + 15_000;
+    while (!signal.aborted && (marking() || ((writing.current || current.current.busy) && performance.now() < deadline))) {
+      if (marking()) deadline = performance.now() + 15_000;
+      await wait();
+    }
     if (signal.aborted) return;
     if (current.current.content !== target.content) return `The note changed, so this wasn't placed: “${text}”`;
     const result: ReviewSaveResult = review
-      ? { status: "error", message: "Two-minute limit reached. Check this before sending." }
+      ? { status: "error", message: "This recording ran long. Check it before sending." }
       : await current.current.submit({ action: "create", start: target.start, end: target.end, text }, undefined, signal);
     if (signal.aborted) return;
     const { selection: now, open: compose } = current.current;

@@ -11,26 +11,24 @@ test("transcription: note authorization, bounds, provider failures, rate limit, 
   const fixture = await startRedisRest();
   const provider = await startTranscriberMock();
   Object.assign(process.env, {
-    KV_REST_API_URL: fixture.url, KV_REST_API_TOKEN: "synthetic", VERCEL_ENV: "preview", AI_GATEWAY_URL: provider.url,
+    KV_REST_API_URL: fixture.url, KV_REST_API_TOKEN: "synthetic", VERCEL_ENV: "preview", TRANSCRIBE_URL: provider.url, TRANSCRIBE_SECRET: "synthetic-test-only",
   });
-  delete process.env.VERCEL_OIDC_TOKEN;
   const logged: unknown[][] = [];
   const consoleError = console.error;
   console.error = (...args) => { logged.push(args); };
   try {
     const notes = await import("../app/lib/notes");
     const { POST } = await import("../app/api/transcribe/route");
-    const { MAX_AUDIO_BYTES, HOURLY_LIMIT, DAILY_LIMIT, TRANSCRIPTION_MODEL } = await import("../app/lib/transcribe");
+    const { MAX_AUDIO_BYTES, HOURLY_LIMIT, DAILY_LIMIT } = await import("../app/lib/transcribe");
     const { browserNoteSession } = await import("./helpers/noteSession");
     const next = (replies: unknown[]) => fetch(`${provider.url}/next`, { method: "POST", body: JSON.stringify(replies) });
     const calls = async () => (await fetch(`${provider.url}/calls`)).json();
-    const post = (options: { key?: string; body?: BodyInit; headers?: Record<string, string>; token?: string | null; ip?: string } = {}) =>
+    const post = (options: { key?: string; body?: BodyInit; headers?: Record<string, string>; ip?: string } = {}) =>
       POST(new NextRequest(`http://localhost/api/transcribe${options.key === undefined ? "?key=fixture" : options.key && `?key=${options.key}`}`, {
         method: "POST",
         headers: {
           "Content-Type": "audio/wav",
           "x-forwarded-for": options.ip ?? "192.0.2.1",
-          ...(options.token === null ? {} : { "x-vercel-oidc-token": options.token ?? "synthetic-test-only" }),
           ...options.headers,
         },
         body: options.body ?? wav,
@@ -43,7 +41,9 @@ test("transcription: note authorization, bounds, provider failures, rate limit, 
     for (const body of ["", "spoken audio", wav.slice(0, 44), wav.slice(0, -2), wav.with(20, 2), wav.with(24, 1)])
       assert.equal((await post({ body: body as BodyInit })).status, 415, "only the exact format, whose size is its duration");
     assert.equal((await post({ body: new Uint8Array(MAX_AUDIO_BYTES + 1) })).status, 413);
-    assert.equal((await post({ token: null })).status, 503);
+    delete process.env.TRANSCRIBE_SECRET;
+    assert.equal((await post()).status, 503);
+    process.env.TRANSCRIBE_SECRET = "synthetic-test-only";
     assert.deepEqual(await calls(), [], "rejected requests never reach the provider");
 
     await next([{ text: "  Tighten this.  " }, { text: "From a browser" }, { text: "" }, { status: 429 }]);
@@ -57,7 +57,7 @@ test("transcription: note authorization, bounds, provider failures, rate limit, 
     const failed = await post();
     assert.equal(failed.status, 502);
     assert.deepEqual(await failed.json(), { error: "Couldn't transcribe that. Try again.", reason: "429 rate_limit_exceeded" });
-    assert.deepEqual((await calls())[0], { model: TRANSCRIPTION_MODEL, mediaType: "audio/wav", bytes: wav.length, zeroDataRetention: true });
+    assert.deepEqual((await calls())[0], { mediaType: "audio/wav", bytes: wav.length });
     assert.deepEqual(logged, [["Transcription failed:", "429 rate_limit_exceeded"]]);
 
     const note = await notes.readNote("fixture", true);

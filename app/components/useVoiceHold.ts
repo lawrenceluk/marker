@@ -60,15 +60,23 @@ export function useVoiceHold<T>(options: Options<T>) {
   const [transcribing, setTranscribing] = useState(0);
   const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
 
+  const seen = useRef(true);
+
   useEffect(() => {
     // Hidden behind a newer hold, it hasn't been seen yet.
     if (!notice || phase !== "idle" || transcribing) return;
+    seen.current = true;
     // Longer notices carry the person's words, so leave time to read or copy them.
     const timer = setTimeout(() => setNotice(null), Math.max(NOTICE_MS, notice.text.length * 100));
     return () => clearTimeout(timer);
   }, [notice, phase, transcribing]);
 
-  const fail = useCallback((text: string) => setNotice({ text, error: true }), []);
+  /** Errors nobody has seen yet pile up rather than replace each other: one may hold the only copy of someone's words. */
+  const fail = useCallback((text: string) => {
+    const unseen = !seen.current;
+    seen.current = false;
+    setNotice(current => ({ text: unseen && current?.error && current.text !== text ? `${current.text} ${text}` : text, error: true }));
+  }, []);
 
   /** Ends the current hold and turns the microphone off. */
   const end = useCallback(() => {
@@ -84,8 +92,9 @@ export function useVoiceHold<T>(options: Options<T>) {
     if (!current) return;
     if (current.recorder && current.recorder.state !== "inactive") current.recorder.stop();
     current.stream?.getTracks().forEach(track => track.stop());
-    if (message) setNotice({ text: message, error });
-  }, [end]);
+    if (message && error) fail(message);
+    else if (message && seen.current) setNotice({ text: message, error });
+  }, [end, fail]);
 
   const finish = useCallback(async (recording: Blob, target: T, review: boolean) => {
     const signal = unmount.current!.signal;
@@ -135,7 +144,7 @@ export function useVoiceHold<T>(options: Options<T>) {
       return fail("Voice comments aren't supported in this browser.");
     const current: Hold<T> = { target, code, released: false, chunks: [], startedAt: 0 };
     hold.current = current;
-    setNotice(null);
+    if (seen.current) setNotice(null);
     setPhase("starting");
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });

@@ -50,8 +50,8 @@ const app = spawn(
       R2_ENDPOINT: "https://127.0.0.1:17382/__r2",
       // The proxy's certificate is self-signed; only server-side R2 calls (deletes, base64 puts) need this.
       NODE_TLS_REJECT_UNAUTHORIZED: "0",
-      AI_GATEWAY_URL: transcriber.url,
-      VERCEL_OIDC_TOKEN: "synthetic-test-only",
+      TRANSCRIBE_URL: transcriber.url,
+      TRANSCRIBE_SECRET: "synthetic-test-only",
       CRON_SECRET: "browser-test-cron-secret",
       EMBED_PARENT_ORIGINS: "https://127.0.0.1:17382",
     },

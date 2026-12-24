@@ -97,7 +97,7 @@ test("hold V → speak → release posts one comment on the exact selection, twi
     .toEqual([["Another", [["You", "Second thought."]]], ["a little text", [["You", "Say which text."]]]]);
   const calls = await note.calls();
   expect(calls).toHaveLength(2);
-  expect(calls[0]).toMatchObject({ mediaType: "audio/wav", zeroDataRetention: true });
+  expect(calls[0]).toMatchObject({ mediaType: "audio/wav" });
   // 32,000 bytes a second: the whole hold arrived, decoded, at the right rate.
   expect(calls[0].bytes).toBeGreaterThan(16_000);
   expect(calls[0].bytes).toBeLessThan(96_000);

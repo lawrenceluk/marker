@@ -5,9 +5,6 @@ import { WAV_HEADER_BYTES, WAV_RATE } from "./wav";
 
 /** A two-minute hold plus two seconds of slack; under Vercel's 4.5 MB request limit. */
 export const MAX_AUDIO_BYTES = WAV_HEADER_BYTES + WAV_RATE * 2 * 122;
-/** Speech recognition through Vercel AI Gateway, billed per second of audio. Takes WAV, not WebM or MP4. */
-export const TRANSCRIPTION_MODEL = "microsoft/mai-transcribe-2.5";
-const GATEWAY = "https://ai-gateway.vercel.sh";
 const TIMEOUT_MS = 40_000;
 /** Notes are free to create, so a valid note alone must not buy unlimited transcription. */
 export const HOURLY_LIMIT = 60;
@@ -31,28 +28,22 @@ export async function overTranscriptionLimit(client: string): Promise<boolean> {
 
 export type Transcription =
   | { ok: true; text: string }
-  /** `reason` is a provider status or error type, never audio or transcript. */
+  /** `reason` is a status or error type, never audio or transcript. */
   | { ok: false; reason: string };
 
+/** Our own Worker (workers/transcribe), which runs Whisper on Workers AI. Null where it isn't configured. */
+export function transcriber(): { url: string; secret: string } | null {
+  const url = process.env.TRANSCRIBE_URL, secret = process.env.TRANSCRIBE_SECRET;
+  return url && secret ? { url, secret } : null;
+}
+
 /** Sends the audio once and keeps nothing: no storage, no logs, no retry. */
-export async function transcribe(audio: Uint8Array, token: string): Promise<Transcription> {
+export async function transcribe(audio: Uint8Array<ArrayBuffer>, { url, secret }: { url: string; secret: string }): Promise<Transcription> {
   try {
-    const response = await fetch(`${process.env.AI_GATEWAY_URL || GATEWAY}/v4/ai/transcription-model`, {
+    const response = await fetch(url, {
       method: "POST",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "Content-Type": "application/json",
-        "ai-gateway-protocol-version": "0.0.1",
-        "ai-gateway-auth-method": "oidc",
-        "ai-transcription-model-specification-version": "4",
-        "ai-model-id": TRANSCRIPTION_MODEL,
-      },
-      body: JSON.stringify({
-        audio: Buffer.from(audio).toString("base64"),
-        mediaType: "audio/wav",
-        // Required, not preferred: the Gateway refuses the request rather than use a provider that keeps audio.
-        providerOptions: { gateway: { zeroDataRetention: true } },
-      }),
+      headers: { Authorization: `Bearer ${secret}`, "Content-Type": "audio/wav" },
+      body: audio,
       signal: AbortSignal.timeout(TIMEOUT_MS),
       cache: "no-store",
     });
