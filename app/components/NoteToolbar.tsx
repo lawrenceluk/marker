@@ -42,13 +42,13 @@ export function NoteToolbar({
       </button>
     </ToolbarMenu>
     {commentsButton}
-    <ToolbarButton label="Edit" onClick={onEdit} disabled={editDisabled}><Pencil size={18} /></ToolbarButton>
+    {onEdit && <ToolbarButton label="Edit" onClick={onEdit} disabled={editDisabled}><Pencil size={18} /></ToolbarButton>}
     <PreviewTag />
     <ToolbarMenu label="More" icon={<Ellipsis size={18} />} tooltipAlign="end">
       <button type="button" className="toolbar-menu-item" onClick={event => { closeMenu(event.currentTarget); onChangeKey?.(); }}><Search size={18} aria-hidden="true" />Open another note</button>
       <CopyButton text={content} label="Copy text" icon="with-label" className="toolbar-menu-item" />
       {onDuplicate && <button type="button" className="toolbar-menu-item" disabled={duplicateDisabled} onClick={event => { closeMenu(event.currentTarget); onDuplicate(); }}><CopyPlus size={18} aria-hidden="true" />Duplicate note</button>}
-      <button type="button" className="toolbar-menu-item" onClick={event => { closeMenu(event.currentTarget); onRename?.(); }}><KeyRound size={18} aria-hidden="true" />Change key</button>
+      {onRename && <button type="button" className="toolbar-menu-item" onClick={event => { closeMenu(event.currentTarget); onRename(); }}><KeyRound size={18} aria-hidden="true" />Change key</button>}
       {onEditTags && <button type="button" className="toolbar-menu-item" onClick={event => { closeMenu(event.currentTarget); onEditTags(); }}><Tags size={18} aria-hidden="true" />Edit tags</button>}
       {onDelete && <><hr className="toolbar-menu-rule" /><DeleteButton onDelete={onDelete} disabled={deleteDisabled} menu /></>}
     </ToolbarMenu>

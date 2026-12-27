@@ -1,3 +1,5 @@
+import { isOwner } from "../lib/access";
+import { OwnerControl } from "../components/OwnerControl";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { cookies, headers } from "next/headers";
@@ -19,7 +21,7 @@ import { primaryButtonClass, secondaryButtonClass, textInputClass } from "../com
 
 export const metadata: Metadata = { title: "Marker folder" };
 
-type SearchParams = { tag?: string | string[]; sort?: string; cursor?: string; error?: string; folder?: string };
+type SearchParams = { enter?: string; tag?: string | string[]; sort?: string; cursor?: string; error?: string; folder?: string };
 
 const SORT_LABELS: Record<CreatorSort, string> = { updated: "Updated", created: "Created", title: "Title" };
 
@@ -38,7 +40,17 @@ function formatDate(ms: number | null) {
 
 export default async function CreatorFolder({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const params = await searchParams;
-  const id = normalizeCreatorId((await cookies()).get(CREATOR_COOKIE)?.value);
+  const jar = await cookies();
+  if (!await isOwner(jar)) return (
+    <main className="note-shell">
+      <FolderNav canForget={false} />
+      <div className="space-y-4">
+        <h1 className="page-title">Sign in to open folders</h1>
+        <OwnerControl enterFolder={params.enter === "1"} />
+      </div>
+    </main>
+  );
+  const id = normalizeCreatorId(jar.get(CREATOR_COOKIE)?.value);
   const rawTags = params.tag === undefined ? [] : Array.isArray(params.tag) ? params.tag : [params.tag];
   const filter = parseTagFilter(rawTags);
   const tags = "error" in filter ? [] : filter.tags;

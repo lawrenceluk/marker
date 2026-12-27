@@ -1,3 +1,4 @@
+import { allows, denied, principal, requireAccess } from "@/app/lib/access";
 import { FRONT_MATTER_HEADER } from "@/app/lib/frontmatterBody";
 import { displayFrontMatter } from "@/app/lib/frontmatter";
 import { NextRequest, NextResponse } from "next/server";
@@ -32,7 +33,7 @@ import {
   requestCreatorId,
 } from "@/app/lib/creators";
 import { r2Config } from "@/app/lib/r2";
-import { assetSummaries } from "@/app/lib/assets";
+import { assetSummaries, referencedAssets } from "@/app/lib/assets";
 import { deleteAssetObjects, runAfter } from "@/app/lib/assetJobs";
 import { noteFolderHref } from "@/app/lib/folders";
 
@@ -50,10 +51,10 @@ export async function GET(request: NextRequest) {
   }
   const { key, browser } = resolved;
 
+  const viewer = await principal(request);
   const note = await readAccessedNote(key, true);
-  // A browser read (session cookie, no explicit key) is a person looking: the note is seen.
-  // Agent reads never advance it; they can mark it seen explicitly with PATCH /api/meta.
-  if (note && browser) {
+  // A tab binding alone cannot mark a shared note seen for its owner.
+  if (note && browser && viewer?.kind === "owner") {
     const seen = await markSeen(key);
     if (seen) Object.assign(note, { seenRev: seen.rev, seenAt: seen.seenAt });
   }
@@ -87,24 +88,25 @@ export async function GET(request: NextRequest) {
   return json({
     content: note.content,
     ...(request.headers.has(FRONT_MATTER_HEADER) ? { front_matter: displayFrontMatter(note.content) } : {}),
-    responses: note.responses,
+    responses: allows(viewer, "drafts") ? note.responses : [],
     exists: true,
     rev: note.rev,
     updated_at: note.updatedAt,
     created_at: note.createdAt,
     last_accessed_at: note.lastAccessedAt,
-    seen_rev: note.seenRev,
-    seen_at: note.seenAt,
-    unseen: isUnseen(note),
+    seen_rev: allows(viewer, "meta") ? note.seenRev : null,
+    seen_at: allows(viewer, "meta") ? note.seenAt : null,
+    unseen: allows(viewer, "meta") && isUnseen(note),
     expires_at: note.expiresAt,
     size: Buffer.byteLength(note.content, "utf8"),
-    ...creatorFields(request, note),
-    assets: assetSummaries(r2Config(), note),
+    ...creatorFields(request, note, allows(viewer, "meta")),
+    assets: assetSummaries(r2Config(), allows(viewer, "assets") ? note : referencedAssets(note)),
   });
 }
 
 /** The raw id is never stored, so it can never be returned; only whether the caller's id matches. */
-function creatorFields(request: NextRequest, note: Note) {
+function creatorFields(request: NextRequest, note: Note, allowed: boolean) {
+  if (!allowed) return { has_creator: false, creator_name: null, creator_linked: false, creator_folder_href: null, tags: [] };
   const id = requestCreatorId(request);
   return {
     has_creator: note.cid !== null,
@@ -116,9 +118,12 @@ function creatorFields(request: NextRequest, note: Note) {
 }
 
 export async function POST(request: NextRequest) {
+  const auth = await requireAccess(request, "content");
+  if (auth instanceof Response) return auth;
   let body: Record<string, unknown>;
   try {
     body = await request.json();
+    if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error();
   } catch {
     return json({ error: "Invalid JSON body" }, 400);
   }
@@ -162,6 +167,7 @@ export async function POST(request: NextRequest) {
   // Omitted leaves any existing expiry alone; null or 0 clears it.
   let ttl: number | null | undefined;
   if (body.ttl !== undefined) {
+    if (!allows(auth, "expiry")) return denied();
     if (body.ttl === null) {
       ttl = null;
     } else {
@@ -180,7 +186,8 @@ export async function POST(request: NextRequest) {
     return json({ error: creator.error }, 400);
   }
 
-  const result = await writeNote(key, content, { mode, ifRev, ttl, creator: creator.change, actor: normalizeKey(body.key) ? "agent" : "human" });
+  if (creator.touchesCreator && !allows(auth, "meta")) return denied();
+  const result = await writeNote(key, content, { mode, ifRev, ttl, creator: creator.change, actor: auth.kind === "agent" ? "agent" : "human" });
 
   if (!result.ok) {
     if (result.reason === "forbidden") {
@@ -217,8 +224,8 @@ export async function POST(request: NextRequest) {
     size: result.size,
     ...(request.headers.has(FRONT_MATTER_HEADER) ? { front_matter: displayFrontMatter(result.content) } : {}),
     ...(creator.generatedId ? { creator_id: creator.generatedId } : {}),
-    has_creator: result.hasCreator,
-    tags: result.tags,
+    has_creator: allows(auth, "meta") && result.hasCreator,
+    tags: allows(auth, "meta") ? result.tags : [],
   });
 }
 
@@ -227,9 +234,12 @@ export async function POST(request: NextRequest) {
  * The destination must be free — we never overwrite another note.
  */
 export async function PATCH(request: NextRequest) {
+  const auth = await requireAccess(request);
+  if (auth instanceof Response) return auth;
   let body: Record<string, unknown>;
   try {
     body = await request.json();
+    if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error();
   } catch {
     return json({ error: "Invalid JSON body" }, 400);
   }
@@ -281,11 +291,14 @@ export async function PATCH(request: NextRequest) {
 
 /** Delete the current note and clear the session. */
 export async function DELETE(request: NextRequest) {
+  const auth = await requireAccess(request);
+  if (auth instanceof Response) return auth;
   let body: Record<string, unknown> = {};
   try {
     const text = await request.text();
     if (text) {
       body = JSON.parse(text) as Record<string, unknown>;
+      if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error();
     }
   } catch {
     return json({ error: "Invalid JSON body" }, 400);

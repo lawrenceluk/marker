@@ -179,6 +179,8 @@ export function CommentedViewer({
   }, [active, reactionTextFocused, onComposingChange]);
   useEffect(() => {
     const controller = new AbortController();
+    // The state changes in load follow the asynchronous comments request.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     void load(controller.signal);
     return () => controller.abort();
   }, [load, rev]);

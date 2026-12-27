@@ -1,3 +1,4 @@
+import { requireAccess } from "@/app/lib/access";
 import { NextRequest, NextResponse } from "next/server";
 import { applyNoIndexHeaders } from "@/app/lib/robots";
 import {
@@ -19,6 +20,8 @@ const NOT_FOUND = { error: "Creator not found" };
 
 /** A creator's folder: `Authorization: Bearer <creator_id>` or the `/c` cookie. One EVAL. */
 export async function GET(request: NextRequest) {
+  const auth = await requireAccess(request);
+  if (auth instanceof Response) return auth;
   const id = requestCreatorId(request);
   if (!id) return json(NOT_FOUND, 404);
 

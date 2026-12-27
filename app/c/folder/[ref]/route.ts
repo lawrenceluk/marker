@@ -1,3 +1,4 @@
+import { requireAccess } from "@/app/lib/access";
 import { NextRequest, NextResponse } from "next/server";
 import { applyNoIndexHeaders } from "@/app/lib/robots";
 import { activateFolder, findFolderByRef, readRememberedFolders } from "@/app/lib/folders";
@@ -7,6 +8,8 @@ import { folderHref } from "@/app/lib/folderHref";
 
 /** Resolve held credentials, or ask for this folder's id. A ref alone never authorizes a listing. */
 export async function GET(request: NextRequest, { params }: { params: Promise<{ ref: string }> }) {
+  const auth = await requireAccess(request);
+  if (auth instanceof Response) return auth;
   const { ref } = await params;
   const folder = findFolderByRef(readRememberedFolders(request.cookies), ref);
   const active = normalizeCreatorId(request.cookies.get(CREATOR_COOKIE)?.value);

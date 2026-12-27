@@ -35,9 +35,11 @@ export function AssetUrlsProvider({ enabled, urls: seeded, embedShellUrl: seeded
   const lastRefresh = useRef(0);
   const inFlight = useRef(false);
 
-  useEffect(() => {
+  const [lastSeed, setLastSeed] = useState(seeded);
+  if (seeded !== lastSeed) {
+    setLastSeed(seeded);
     setUrls(current => ({ ...current, ...seeded }));
-  }, [seeded]);
+  }
 
   const refresh = useCallback((id: string) => {
     if (!enabled) return;

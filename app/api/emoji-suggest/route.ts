@@ -1,9 +1,12 @@
+import { requireAccess } from "@/app/lib/access";
 import { NextResponse } from "next/server";
 import { DEFAULT_EMOJI, emojiFromAnswer, emojiQuestion } from "@/app/lib/emoji-suggestions";
 
 export const preferredRegion = "sfo1";
 
 export async function POST(request: Request) {
+  const auth = await requireAccess(request);
+  if (auth instanceof Response) return auth;
   if (Number(request.headers.get("content-length")) > 4096) return NextResponse.json({ error: "Request too large" }, { status: 413 });
   let body: unknown;
   try { body = await request.json(); } catch { return NextResponse.json({ error: "Invalid request" }, { status: 400 }); }

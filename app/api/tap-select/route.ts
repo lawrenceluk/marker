@@ -1,3 +1,4 @@
+import { requireAccess } from "@/app/lib/access";
 import { NextResponse } from "next/server";
 import { calibrateJevRanking, heuristicRanking, type TapCandidate } from "@/app/lib/tap-select";
 import { DEFAULT_EMOJI, emojiFromAnswer, emojiQuestion } from "@/app/lib/emoji-suggestions";
@@ -49,6 +50,8 @@ function stableHash(text: string) {
 }
 
 export async function POST(request: Request) {
+  const auth = await requireAccess(request);
+  if (auth instanceof Response) return auth;
   const raw = await boundedBody(request);
   if (!raw) return reply({ error: "Request too large" }, 413);
   let body: unknown;

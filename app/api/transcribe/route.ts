@@ -1,3 +1,4 @@
+import { requireAccess } from "@/app/lib/access";
 import { NextRequest, NextResponse } from "next/server";
 import { clientFingerprint } from "@/app/lib/creators";
 import { requireNoteKey } from "@/app/lib/noteApi";
@@ -32,6 +33,8 @@ async function boundedAudio(request: Request): Promise<Uint8Array<ArrayBuffer> |
 
 /** A WAV from encodeWav in, `{text}` out. Same note authorization as comments. The audio is never stored. */
 export async function POST(request: NextRequest) {
+  const auth = await requireAccess(request);
+  if (auth instanceof Response) return auth;
   const resolved = requireNoteKey(request, null);
   if (!resolved.ok) return json(resolved.body, resolved.status);
   const audio = await boundedAudio(request);

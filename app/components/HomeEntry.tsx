@@ -10,17 +10,22 @@ import { ToolbarButton } from "./ToolbarButton";
 
 const RANDOMIZE_ATTEMPTS = 16;
 
-export function HomeEntry({ folders }: { folders?: FolderSummary[] }) {
+// Load the new cookie binding from the server, even for an address this tab previously visited.
+function openBoundNote(handle: string) {
+  window.location.assign(new URL(`/n/${encodeURIComponent(handle)}`, window.location.origin));
+}
+
+export function HomeEntry({ folders, owner }: { folders?: FolderSummary[]; owner: boolean }) {
   return (
     <div className="min-h-screen bg-background">
       <main className="note-shell">
-        <HomeControls folders={folders} />
+        <HomeControls folders={folders} owner={owner} />
       </main>
     </div>
   );
 }
 
-export function HomeControls({ folders }: { folders?: FolderSummary[] }) {
+export function HomeControls({ folders, owner }: { folders?: FolderSummary[]; owner: boolean }) {
   const [isLoading, setIsLoading] = useState(false);
   const [isRandomizing, setIsRandomizing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -41,8 +46,7 @@ export function HomeControls({ folders }: { folders?: FolderSummary[] }) {
         throw new Error("Couldn't open note. Try again.");
       }
 
-      // Land on `/n/<handle>` so the note is seen once (after-load PATCH /api/meta), not again via GET /api/content.
-      window.location.assign(`/n/${sessionData.handle}`);
+      openBoundNote(sessionData.handle);
       return;
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't open note. Try again.");
@@ -65,7 +69,7 @@ export function HomeControls({ folders }: { folders?: FolderSummary[] }) {
           body: JSON.stringify({ key }),
         });
         const sessionData = await session.json();
-        if (!session.ok || typeof sessionData.binding !== "string") {
+        if (!session.ok || typeof sessionData.handle !== "string" || typeof sessionData.binding !== "string") {
           throw new Error("Couldn't create note. Try again.");
         }
 
@@ -78,7 +82,7 @@ export function HomeControls({ folders }: { folders?: FolderSummary[] }) {
         }
 
         if (!data.exists) {
-          window.location.assign(`/n/${sessionData.handle}`);
+          openBoundNote(sessionData.handle);
           return;
         }
       }
@@ -107,7 +111,8 @@ export function HomeControls({ folders }: { folders?: FolderSummary[] }) {
         <HomeIdle
           folders={folders}
           onSubmit={handleKeySubmit}
-          onRandomize={handleRandomize}
+          owner={owner}
+          onRandomize={owner ? handleRandomize : undefined}
           isLoading={false}
           isRandomizing={isRandomizing}
         />

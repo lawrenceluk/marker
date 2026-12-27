@@ -1,5 +1,5 @@
+import { requireAccess } from "@/app/lib/access";
 import { NextRequest, NextResponse } from "next/server";
-import { normalizeKey } from "@/app/lib/key";
 import { requireNoteKey } from "@/app/lib/noteApi";
 import { applyNoIndexHeaders } from "@/app/lib/robots";
 import { commitResponses, readAccessedNote, readNote } from "@/app/lib/notes";
@@ -12,6 +12,8 @@ function json(value: unknown, status = 200) {
   return response;
 }
 export async function GET(request: NextRequest) {
+  const auth = await requireAccess(request, "drafts");
+  if (auth instanceof Response) return auth;
   const resolved = requireNoteKey(request, request.nextUrl.searchParams.get("key"));
   if (!resolved.ok) return json(resolved.body, resolved.status);
   const { key } = resolved;
@@ -27,6 +29,8 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  const auth = await requireAccess(request, "drafts");
+  if (auth instanceof Response) return auth;
   let body: Record<string, unknown>;
   try {
     const raw = await request.text();
@@ -50,7 +54,7 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     return json({ error: (error as Error).message }, 400);
   }
-  const result = await commitResponses(key, before, responses, normalizeKey(body.key) ? "agent" : "human");
+  const result = await commitResponses(key, before, responses, auth.kind === "agent" ? "agent" : "human");
   if (result.status !== "ok") return json({
     error: result.status === "missing" ? "Note not found" : "Note or responses changed; reload and review before retrying",
   }, result.status === "missing" ? 404 : 409);

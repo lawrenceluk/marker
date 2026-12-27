@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import {
   PERSIST_QUERY,
   isPersistParam,
@@ -16,6 +16,10 @@ import {
 } from "../lib/noteClient";
 import { useNoteRevision } from "../lib/useNoteRevision";
 import { NoteSessionProvider, useNoteSession } from "./NoteSession";
+import { OwnerControl } from "./OwnerControl";
+import { ContentViewer } from "./ContentViewer";
+import { reactionBlocksFromMarkdown } from "../lib/reactionBlocks";
+import { ScrollActions } from "./ScrollActions";
 import { HomeControls } from "./HomeEntry";
 import { CommentedViewer } from "./CommentedViewer";
 import { bodyWithoutFrontMatter, FRONT_MATTER_HEADER, type DisplayFrontMatter } from "../lib/frontmatterBody";
@@ -36,6 +40,7 @@ const ContentEditor = dynamic(() => import("./ContentEditor").then(module => mod
 type AppState = "idle" | "viewing" | "editing";
 
 interface NoteAppProps {
+  owner: boolean;
   /**
    * Masked label for the key in the session cookie, or null if there's no
    * session. Deliberately masked: the raw key would otherwise be serialised
@@ -63,6 +68,9 @@ interface NoteAppProps {
 }
 
 const NO_URLS: Record<string, string> = {};
+const subscribeOrigin = () => () => {};
+const browserOrigin = () => window.location.origin;
+const serverOrigin = () => "";
 
 export function NoteApp(props: NoteAppProps) {
   return (
@@ -84,6 +92,7 @@ function sessionNotePath(binding: string | null) {
 }
 
 function NoteAppBody({
+  owner,
   initialKeyLabel,
   noteBinding = null,
   persistNoteKey = null,
@@ -98,7 +107,7 @@ function NoteAppBody({
   const { binding: activeBinding, noteFetch } = useNoteSession();
   const tabBinding = activeBinding ?? noteBinding;
   const [appState, setAppState] = useState<AppState>(
-    initialKeyLabel ? (initialNote ? "viewing" : "editing") : "idle"
+    initialKeyLabel ? (initialNote || !owner ? "viewing" : "editing") : "idle"
   );
   const [content, setContent] = useState(initialNote?.content ?? "");
   const [originalContent, setOriginalContent] = useState(initialNote?.content ?? "");
@@ -114,8 +123,8 @@ function NoteAppBody({
   const [assetUrls, setAssetUrls] = useState(initialAssetUrls);
   const [persist, setPersist] = useState(initialPersist);
   const [isTogglingPersist, setIsTogglingPersist] = useState(false);
-  const [rawKey, setRawKey] = useState<string | null>(null);
-  const [origin, setOrigin] = useState("");
+  const [rawKey, setRawKey] = useState<string | null>(persistNoteKey);
+  const origin = useSyncExternalStore(subscribeOrigin, browserOrigin, serverOrigin);
   const [isRenaming, setIsRenaming] = useState(false);
   const [isSavingRename, setIsSavingRename] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -142,15 +151,9 @@ function NoteAppBody({
   );
 
   useEffect(() => {
-    setOrigin(window.location.origin);
-
     const params = new URLSearchParams(window.location.search);
     const fromUrl = normalizeKey(params.get("key"));
-    if (fromUrl && isPersistParam(params.get(PERSIST_QUERY))) {
-      setRawKey(fromUrl);
-      setPersist(true);
-      return;
-    }
+    if (fromUrl && isPersistParam(params.get(PERSIST_QUERY))) return;
 
     if (!initialPersist) return;
 
@@ -190,7 +193,7 @@ function NoteAppBody({
   // other bots that only fetch HTML never count) and waits until the tab is visible. It names
   // the revision that was rendered, so a change that lands in between still shows as new.
   useEffect(() => {
-    if (!initialNote) return;
+    if (!owner || !initialNote) return;
     const urlKey = normalizeKey(new URLSearchParams(window.location.search).get("key"));
     const body = JSON.stringify({ ...(urlKey ? { key: urlKey } : {}), seen: true, rev: initialNote.rev });
     const mark = () => {
@@ -202,25 +205,28 @@ function NoteAppBody({
     const onVisible = () => { if (mark()) document.removeEventListener("visibilitychange", onVisible); };
     document.addEventListener("visibilitychange", onVisible);
     return () => document.removeEventListener("visibilitychange", onVisible);
-  }, [initialNote, noteFetch]);
+  }, [initialNote, noteFetch, owner]);
 
   useEffect(() => {
-    if (appState !== "viewing") return;
+    if (!owner || appState !== "viewing") return;
     if (sessionStorage.getItem(DUPLICATE_ARRIVAL_FLAG) !== "1") return;
-    sessionStorage.removeItem(DUPLICATE_ARRIVAL_FLAG);
-    setToast({
-      message: "Viewing duplicate",
-      action: {
-        label: "Change key",
-        onClick: () => {
-          setIsRenaming(true);
-          setError(null);
-          setToast(null);
+    const frame = requestAnimationFrame(() => {
+      sessionStorage.removeItem(DUPLICATE_ARRIVAL_FLAG);
+      setToast({
+        message: "Viewing duplicate",
+        action: {
+          label: "Change key",
+          onClick: () => {
+            setIsRenaming(true);
+            setError(null);
+            setToast(null);
+          },
         },
-      },
-      autoDismissMs: DUPLICATE_ARRIVAL_DISMISS_MS,
+        autoDismissMs: DUPLICATE_ARRIVAL_DISMISS_MS,
+      });
     });
-  }, [appState, rawKey, initialKeyLabel]);
+    return () => cancelAnimationFrame(frame);
+  }, [appState, rawKey, initialKeyLabel, owner]);
 
   useEffect(() => {
     if (!toast?.autoDismissMs) return;
@@ -343,7 +349,7 @@ function NoteAppBody({
         setResponses([]);
         setRev(0);
         setIsNew(true);
-        setAppState("editing");
+        setAppState(owner ? "editing" : "viewing");
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't refresh note. Try again.");
@@ -553,6 +559,68 @@ function NoteAppBody({
     }
   }
 
+  function toolbar(commentsButton: ReactNode) {
+    return <>
+      <NoteToolbar
+        commentsButton={commentsButton}
+        key={deleteResetKey}
+        onHome={() => void handleReset()}
+        persist={persist}
+        shareUrl={
+          persist && rawKey && origin
+            ? `${origin}${persistPath(rawKey)}`
+            : null
+        }
+        onPersistToggle={handlePersistToggle}
+        persistDisabled={isTogglingPersist}
+        onRename={owner ? () => {
+          setIsRenaming((open) => !open);
+          setError(null);
+        } : undefined}
+        onChangeKey={() => void handleReset()}
+        onDuplicate={owner ? () => void handleDuplicate() : undefined}
+        duplicateDisabled={isDuplicating || isDeleting || isReloading}
+        content={content}
+        onEdit={owner ? handleEdit : undefined}
+        editDisabled={isReloading}
+        onDelete={owner ? handleDelete : undefined}
+        deleteDisabled={isDeleting || isReloading || isDuplicating}
+        onEditTags={owner && creator?.hasCreator && creator.linked ? () => {
+          setIsEditingTags(true);
+          setError(null);
+        } : undefined}
+      />
+      <NoteCreator
+          key={isEditingTags ? "editing" : "viewing"}
+          info={creator}
+          metadata={metadata}
+          editing={isEditingTags}
+          isSaving={isSavingTags}
+          onSave={tags => void handleSaveTags(tags)}
+          onCancel={() => setIsEditingTags(false)}
+        />
+      {updated && !isComposing && (
+        <button type="button" className="update-nudge" disabled={isReloading} aria-busy={isReloading} onClick={() => void handleReload()}>
+          {isReloading ? "Refreshing…" : "Note updated · Refresh"}
+        </button>
+      )}
+      {owner && isRenaming && (
+        <div className="mb-6">
+          <RenameKey
+            currentKey={rawKey}
+            onRename={handleRename}
+            onCancel={() => {
+              setIsRenaming(false);
+              setError(null);
+            }}
+            isSaving={isSavingRename}
+          />
+        </div>
+      )}
+
+    </>;
+  }
+
   return (
     <AssetUrlsProvider enabled={imagesEnabled} urls={assetUrls} embedShellUrl={initialEmbedShellUrl}>
     <div className="min-h-screen bg-background">
@@ -563,70 +631,25 @@ function NoteAppBody({
           </div>
         )}
 
-        {appState === "idle" && <HomeControls />}
+        {appState === "idle" && <HomeControls owner={owner} />}
 
-        {appState === "viewing" && (
-          <CommentedViewer key={rawKey ?? initialKeyLabel} content={content} markdown={markdown} rev={rev ?? 0} initialResponses={responses} onChange={handleCommentChange} onRevision={noticeRevision} onComposingChange={setIsComposing} toolbar={commentsButton => <>
-            <NoteToolbar
-              commentsButton={commentsButton}
-              key={deleteResetKey}
-              onHome={() => void handleReset()}
-              persist={persist}
-              shareUrl={
-                persist && rawKey && origin
-                  ? `${origin}${persistPath(rawKey)}`
-                  : null
-              }
-              onPersistToggle={handlePersistToggle}
-              persistDisabled={isTogglingPersist}
-              onRename={() => {
-                setIsRenaming((open) => !open);
-                setError(null);
-              }}
-              onChangeKey={() => void handleReset()}
-              onDuplicate={() => void handleDuplicate()}
-              duplicateDisabled={isDuplicating || isDeleting || isReloading}
-              content={content}
-              onEdit={handleEdit}
-              editDisabled={isReloading}
-              onDelete={handleDelete}
-              deleteDisabled={isDeleting || isReloading || isDuplicating}
-              onEditTags={creator?.hasCreator && creator.linked ? () => {
-                setIsEditingTags(true);
-                setError(null);
-              } : undefined}
-            />
-            <NoteCreator
-                key={isEditingTags ? "editing" : "viewing"}
-                info={creator}
-                metadata={metadata}
-                editing={isEditingTags}
-                isSaving={isSavingTags}
-                onSave={tags => void handleSaveTags(tags)}
-                onCancel={() => setIsEditingTags(false)}
-              />
-            {updated && !isComposing && (
-              <button type="button" className="update-nudge" disabled={isReloading} aria-busy={isReloading} onClick={() => void handleReload()}>
-                {isReloading ? "Refreshing…" : "Note updated · Refresh"}
-              </button>
-            )}
-            {isRenaming && (
-              <div className="mb-6">
-                <RenameKey
-                  currentKey={rawKey}
-                  onRename={handleRename}
-                  onCancel={() => {
-                    setIsRenaming(false);
-                    setError(null);
-                  }}
-                  isSaving={isSavingRename}
-                />
-              </div>
-            )}
-          </>} />
+        {owner && appState === "viewing" && (
+          <CommentedViewer key={rawKey ?? initialKeyLabel} content={content} markdown={markdown} rev={rev ?? 0} initialResponses={responses} onChange={handleCommentChange} onRevision={noticeRevision} onComposingChange={setIsComposing} toolbar={toolbar} />
         )}
 
-        {appState === "editing" && (
+        {!owner && appState === "viewing" && <>
+          {toolbar(<OwnerControl onError={setError} />)}
+          {isNew ? (
+            <p className="text-muted">No note found at this key. Sign in to create one.</p>
+          ) : (
+            <div className="note-body">
+              <ContentViewer content={content} markdown={markdown} reactionBlocks={reactionBlocksFromMarkdown(markdown)} />
+              <ScrollActions />
+            </div>
+          )}
+        </>}
+
+        {owner && appState === "editing" && (
           <ContentEditor
             content={content}
             saveError={error}

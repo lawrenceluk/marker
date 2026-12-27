@@ -24,7 +24,7 @@ summary: |
 
 Metadata starts collapsed. Tap **Metadata** above to expand its fields. This is synthetic test material shared on this Preview.
 
-Select a little text to leave a comment or emoji reaction. The quote stays attached to the original Markdown.
+Sign in and select a little text to leave a comment or emoji reaction. The quote stays attached to the original Markdown.
 
 1. [ ] Review the launch plan
 
@@ -39,7 +39,7 @@ status: this fenced example stays code
 const REACTION_CONTENT = [
   "# Weekly tidy — reaction demo",
   "",
-  "Tap a checkbox or choose an answer; choices save as drafts. Respond in chat. This is synthetic test material shared on this Preview.",
+  "Sign in to tap a checkbox or choose an answer. Choices save as drafts. Respond in chat. This is synthetic test material shared on this Preview.",
   "",
   "## Tidy list",
   "",
@@ -64,7 +64,7 @@ const REACTION_CONTENT = [
 ].join("\n");
 const CONTENT = `# A plan we can work on together
 
-Try selecting **a little text** and leaving a comment. On your phone, long-press a word, adjust the handles, then tap Comment on selection.
+After signing in, try selecting **a little text** and leaving a comment. On your phone, long-press a word, adjust the handles, then tap Comment on selection.
 
 ## The launch plan
 
@@ -78,7 +78,7 @@ Write a short guide after the first round of feedback.
 
 Tell Point One to check the comments on this preview. It can read open threads, reply as Agent, and edit the note and resolve a thread in one revision-checked request.
 
-This is a shared synthetic sandbox. Everyone with this demo link can edit it. It expires after seven days; opening it after expiry creates a fresh demo.
+This is a shared synthetic sandbox. Everyone with this demo link can read it. Sign in to edit or comment. It expires after seven days. Opening it after expiry creates a fresh demo.
 `;
 
 /** Create once, atomically, in Preview only. Never reset an existing demo. */

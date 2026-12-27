@@ -1,3 +1,4 @@
+import { requireAccess } from "@/app/lib/access";
 import { NextRequest, NextResponse } from "next/server";
 import { requireNoteKey } from "@/app/lib/noteApi";
 import { applyNoIndexHeaders } from "@/app/lib/robots";
@@ -36,6 +37,8 @@ const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
  * Reserving never changes the note's rev.
  */
 export async function POST(request: NextRequest) {
+  const auth = await requireAccess(request, "assets");
+  if (auth instanceof Response) return auth;
   const config = r2Config();
   if (!config) return json({ error: NOT_CONFIGURED }, 503);
 
