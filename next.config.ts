@@ -8,7 +8,10 @@ const nextConfig: NextConfig = {
   },
   async rewrites() {
     return {
-      afterFiles: [{ source: "/.well-known/llms.txt", destination: "/llms.txt" }],
+      afterFiles: [
+        { source: "/.well-known/llms.txt", destination: "/llms.txt" },
+        { source: "/.well-known/apple-app-site-association", destination: "/apple-app-site-association" },
+      ],
     };
   },
   async headers() {
