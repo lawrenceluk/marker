@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { OWNER_COOKIE, matchesSecret, ownerOrigin, sessionKey, validSecret } from "./ownerKeys";
+import { OWNER_COOKIE, matchesSecret, ownerKey, ownerOrigin, sessionKey, validSecret } from "./ownerKeys";
 import { redis } from "./redis";
 import { applyNoIndexHeaders } from "./robots";
 
@@ -24,7 +24,9 @@ export function sameOrigin(request: Request) {
 
 export async function isOwner(cookies: Cookies) {
   const session = cookies.get(OWNER_COOKIE)?.value;
-  return validSecret(session) && await redis.get(sessionKey(session)) === "1";
+  if (!validSecret(session)) return false;
+  const [stored, epoch] = await redis.mget<(string | null)[]>(sessionKey(session), ownerKey("epoch"));
+  return stored !== null && stored === (epoch ?? "1");
 }
 
 // Authorization: Bearer already carries a creator id. Keep that proof independent.

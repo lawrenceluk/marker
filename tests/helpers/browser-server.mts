@@ -1,4 +1,6 @@
-import { seedRoles } from "./access";
+import { browserTestPassword, seedRoles } from "./access";
+import { ownerKey } from "../../app/lib/ownerKeys";
+import { hashPassword } from "../../app/lib/ownerPassword";
 import { spawn, execFileSync } from "node:child_process";
 import { createServer } from "node:https";
 import { request as proxyRequest } from "node:http";
@@ -36,6 +38,7 @@ const fixture = await startRedisRest(17380);
 process.env.VERCEL_ENV = "preview";
 process.env.MARKER_ORIGIN = "https://127.0.0.1:17382";
 await seedRoles(fixture);
+await fixture.client.set(ownerKey("password"), await hashPassword(browserTestPassword));
 // Served through the HTTPS proxy below, as presigned URLs must be same-scheme for the page.
 const r2 = await startR2Mock({ port: 17383, basePath: "/__r2", cors: true });
 const transcriber = await startTranscriberMock(17384);
