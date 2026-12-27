@@ -46,10 +46,7 @@ export type Note = {
   seenAt: number | null;
 };
 
-/**
- * Who is acting. A browser (session cookie, no explicit key) is a person: its reads and writes
- * mark the note seen. Anything with an explicit key is an agent: its writes leave the note new.
- */
+/** The HTTP gate supplies the actor. An owner write marks a note seen. An agent write leaves it new. */
 export type Actor = "human" | "agent";
 
 /** Changed since a person last saw it. Notes that predate tracking are never new. */
@@ -755,10 +752,7 @@ if f[2] and seen >= current then redis.call('SREM', ARGV[1] .. 'cidx:' .. f[2] .
 return { tostring(seen), ARGV[3] }
 `;
 
-/**
- * A person has seen the note (any client may say so; there are no accounts). Pass the revision
- * they actually saw so a change that lands in between still shows as new.
- */
+/** The owner or a publisher with meta scope can mark the displayed revision seen. A subsequent change stays new. */
 export async function markSeen(key: string, options: { rev?: number; now?: number } = {}): Promise<{ rev: number; seenAt: number } | null> {
   const now = options.now ?? Date.now();
   const result = await redis.eval<string[], string[] | null>(

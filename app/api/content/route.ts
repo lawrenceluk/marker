@@ -266,8 +266,7 @@ export async function PATCH(request: NextRequest) {
   }
 
   if (!result.ok && result.reason === "not_found") {
-    // Cookie session on an unsaved note: just adopt the new key. An explicit
-    // key from an agent that doesn't exist is a 404.
+    // A bound tab can adopt a new key for an unsaved note. An explicit missing key is a 404.
     if (explicitKey) {
       return json({ error: "Note not found" }, 404);
     }

@@ -18,7 +18,7 @@ GET /api/content?key=<encoded-key> returns content, exists, rev, updated_at, cre
 POST /api/content with {key,content,if_rev,mode?,ttl?} and content scope. The response includes success, rev, updated_at, size and expires_at. Content is GitHub-flavored Markdown up to 1 MiB. For formatting, use a table only when readers compare short values across rows. Otherwise, when a cell would need a sentence, write each item as a short bold lead or heading with its details beneath.
 
 - For a new note use if_rev:0 to avoid overwriting an existing one. For replacement use mode:"overwrite" (the default) and the exact revision you read. There is no version history.
-- Use mode:"append" or mode:"prepend" for atomic additions. Include your own separators. Omitting if_rev allows concurrent additions. Never retry blindly after a timeout. Read back the result to see whether it committed.
+- Use mode:"append" or mode:"prepend" for atomic additions. When joining two nonempty parts, Marker adds a newline if the first part has no trailing newline. Supply any extra spacing you need. Omitting if_rev allows concurrent additions. Never retry blindly after a timeout. Read back the result to see whether it committed.
 - On 409 read again, review intervening changes and reapply only the intended change with the current revision. Read back successful writes and verify bytes and revision before sharing.
 - Leave ttl absent to preserve the current expiry. Setting ttl in seconds (1 to 31536000), or clearing it with 0 or null, also requires expiry scope. Expiry deletes the note.
 - A 400 indicates invalid input, 404 a missing resource and 413 an oversized request. Honor 429 Retry-After. Check access before retrying.

@@ -75,9 +75,8 @@ export function generateRandomKey(): string {
 
 /**
  * Session cookie options. Persist sets a maxAge so the note survives a
- * browser restart; without it the cookie dies with the window — the key is
- * the note's only secret, so it shouldn't outlive the window it was opened
- * in unless the user opted into a document link.
+ * browser restart. The key grants read access, so it shouldn't outlive the
+ * window it was opened in unless the user opted into a document link.
  */
 export function sessionCookieOptions(persist = false) {
   return {
