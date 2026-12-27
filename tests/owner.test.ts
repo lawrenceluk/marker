@@ -228,8 +228,8 @@ test("backup password setup requires active session + step-up auth, revokes othe
     assert.equal((await call("password-set", { password: pw1 }, `${OWNER_COOKIE}=${session}`, { origin: "https://evil.test" })).status, 403);
     assert.equal((await call("password-set", { password: pw1 }, `${OWNER_COOKIE}=${session}`, { "sec-fetch-site": "cross-site" })).status, 403);
 
-    // Minimum length of 12 enforced
-    assert.equal((await call("password-set", { password: "short123456" }, `${OWNER_COOKIE}=${session}`)).status, 400);
+    // Minimum length of 8 enforced (7 rejected, 8 accepted)
+    assert.equal((await call("password-set", { password: "short12" }, `${OWNER_COOKIE}=${session}`)).status, 400);
     assert.equal((await call("password-set", { password: "" }, `${OWNER_COOKIE}=${session}`)).status, 400);
 
     // Signed-in owner sets backup password with fresh user-verified passkey assertion
@@ -265,8 +265,9 @@ test("backup password setup requires active session + step-up auth, revokes othe
     // Wrong currentPassword is rejected with 401
     assert.equal((await call("password-set", { password: pw2, currentPassword: "wrong-current-pass" }, `${OWNER_COOKIE}=${firstCookie.value}`)).status, 401);
 
-    // Signed-in owner CAN change password using currentPassword; revokes other sessions and invalidates old password
-    const change = await call("password-set", { password: pw2, currentPassword: pw1 }, `${OWNER_COOKIE}=${firstCookie.value}`);
+    // Signed-in owner CAN change password to an 8-character password using currentPassword; revokes other sessions and invalidates old password
+    const pw8 = "eightchr";
+    const change = await call("password-set", { password: pw8, currentPassword: pw1 }, `${OWNER_COOKIE}=${firstCookie.value}`);
     assert.equal(change.status, 200);
     const rotatedCookie = change.cookies.get(OWNER_COOKIE)!;
     assert.equal(await sessionIsValid(firstCookie.value), false);
@@ -274,7 +275,7 @@ test("backup password setup requires active session + step-up auth, revokes othe
     assert.equal(await sessionIsValid(rotatedCookie.value), true);
 
     assert.equal((await call("password-login", { password: pw1 }, undefined, { "x-forwarded-for": "198.51.100.2" })).status, 401);
-    assert.equal((await call("password-login", { password: pw2 }, undefined, { "x-forwarded-for": "198.51.100.2" })).status, 200);
+    assert.equal((await call("password-login", { password: pw8 }, undefined, { "x-forwarded-for": "198.51.100.2" })).status, 200);
   } finally {
     delete process.env.MARKER_OWNER_GENERATION;
   }

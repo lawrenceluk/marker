@@ -131,8 +131,8 @@ export function OwnerPageClient({ owner, hasPassword }: Props) {
             <h2 className="text-base font-medium text-foreground">Backup password</h2>
             <p className="text-sm text-muted">
               {passwordConfigured
-                ? "Replace your backup password (minimum 12 characters). Confirm with your current password or your passkey. Saving signs out other devices."
-                : "Set a backup password (minimum 12 characters) for devices without your passkey. You’ll confirm with your passkey; saving signs out other devices."}
+                ? "Replace your backup password (minimum 8 characters). Confirm with your current password or your passkey. Saving signs out other devices."
+                : "Set a backup password (minimum 8 characters) for devices without your passkey. You’ll confirm with your passkey; saving signs out other devices."}
             </p>
           </div>
           <form method="post" className="flex flex-col gap-4" onSubmit={event => {
@@ -156,8 +156,8 @@ export function OwnerPageClient({ owner, hasPassword }: Props) {
               name="password"
               className={textInputClass()}
               autoComplete="new-password"
-              minLength={12}
-              placeholder="New backup password (12+ characters)"
+              minLength={8}
+              placeholder="New backup password (8+ characters)"
               aria-label="New backup password"
               required
               disabled={disabled}
