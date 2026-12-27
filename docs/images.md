@@ -1,5 +1,7 @@
 # Images
 
+The editor requires owner sign-in. Agents need the [assets scope](access.md) to upload and content scope to publish a reference. For the request examples below, send the agent token in X-Marker-Agent only on Marker requests. Never send it to a signed PUT URL. Readers can refresh signed URLs for referenced files. Only the owner or an assets grant can list unused uploads.
+
 Marker notes can show PNG, JPEG, GIF and WebP images. The bytes live in a
 private Cloudflare R2 bucket and the browser receives only short-lived
 presigned URLs. Markdown refers to an image by an opaque id:
@@ -15,7 +17,7 @@ otherwise work exactly as before.
 
 ## Reviewing an image
 
-Tap a loaded image in a note. In Pan, drag to move around the image and pinch or use the zoom buttons to magnify it. Draw saves a stroke when you lift. In Pin, tap a detail and send a comment. Switch to Pan to open a numbered pin and reply in its thread.
+Sign in and tap a loaded image in a note. In Pan, drag to move around the image and pinch or use the zoom buttons to magnify it. Draw saves a stroke when you lift. In Pin, tap a detail and send a comment. Switch to Pan to open a numbered pin and reply in its thread.
 
 The note stores each point as a fraction of the image width and height, measured from the top left. Uploaded images use their `marker-asset:` id. External images use their full HTTPS URL, so a stable URL should continue to serve the same image. Repeated uses of the same source within a note share its markup.
 

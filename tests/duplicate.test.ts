@@ -1,6 +1,6 @@
+import { asOwner, seedRoles } from "./helpers/access";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { NextRequest } from "next/server";
 import { startRedisRest } from "./helpers/redis-rest";
 import { R2_TEST_ENV, startR2Mock } from "./helpers/r2-mock";
 import { browserNoteSession } from "./helpers/noteSession";
@@ -75,6 +75,7 @@ test("duplicate API and storage: rollback, binding, folder, storage cap, rate li
   process.env.KV_REST_API_URL = fixture.url;
   process.env.KV_REST_API_TOKEN = "synthetic";
   process.env.VERCEL_ENV = "preview";
+  await seedRoles(fixture);
   Object.assign(process.env, R2_TEST_ENV, { R2_ENDPOINT: r2.url });
 
   const notes = await import("../app/lib/notes");
@@ -92,7 +93,7 @@ test("duplicate API and storage: rollback, binding, folder, storage cap, rate li
   const { POST: duplicatePost } = await duplicateRoute();
 
   const req = (path: string, init?: { method?: string; body?: unknown; headers?: Record<string, string> }) =>
-    new NextRequest(`https://marker.test${path}`, {
+    asOwner(`https://marker.test${path}`, {
       method: init?.method ?? "GET",
       body: init?.body === undefined ? undefined : JSON.stringify(init.body),
       headers: { "content-type": "application/json", ...init?.headers },

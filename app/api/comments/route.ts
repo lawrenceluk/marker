@@ -1,7 +1,7 @@
+import { allows, denied, principal, requireAccess } from "@/app/lib/access";
 import { createHash } from "node:crypto";
 import { displayFrontMatter } from "@/app/lib/frontmatter";
 import { NextRequest, NextResponse } from "next/server";
-import { normalizeKey } from "@/app/lib/key";
 import { requireNoteKey } from "@/app/lib/noteApi";
 import { applyNoIndexHeaders } from "@/app/lib/robots";
 import { readNote, readAccessedNote, commitComments, MAX_CONTENT_BYTES } from "@/app/lib/notes";
@@ -25,6 +25,7 @@ export async function GET(request: NextRequest) {
   const status = request.nextUrl.searchParams.get("status") ?? "open";
   if (!["open", "resolved", "all"].includes(status))
     return json({ error: "Invalid status" }, 400);
+  const viewer = await principal(request);
   const note = await readAccessedNote(key, true);
   if (!note) return json({ error: "Note not found" }, 404);
   return json({
@@ -33,12 +34,14 @@ export async function GET(request: NextRequest) {
     comments: locateThreads(note.content, note.comments).filter(
       (t) => status === "all" || t.resolved === (status === "resolved"),
     ),
-    responses: note.responses,
+    responses: allows(viewer, "drafts") ? note.responses : [],
     image_review: note.imageReview,
     review_note: reviewNote(key, note.storageId, note.createdAt),
   });
 }
 export async function POST(request: NextRequest) {
+  const auth = await requireAccess(request, "comments");
+  if (auth instanceof Response) return auth;
   let body;
   try {
     // Bound parse work, including chunked requests without Content-Length.
@@ -63,6 +66,7 @@ export async function POST(request: NextRequest) {
     Buffer.byteLength(body.content) > MAX_CONTENT_BYTES
   )
     return json({ error: "Content exceeds 1 MiB" }, 413);
+  if (body.content !== undefined && !allows(auth, "content")) return denied();
   const before = await readNote(key, true);
   if (!before) return json({ error: "Note not found" }, 404);
   if (before.rev !== body.if_rev)
@@ -83,9 +87,8 @@ export async function POST(request: NextRequest) {
   }
   let comments;
   let ink;
-  const agent = Boolean(normalizeKey(body.key));
+  const agent = auth.kind === "agent";
   try {
-    // Browser uses its cookie; explicit bearer-key callers are labeled Agent.
     const author = agent ? "Agent" : "You";
     if (reviews) {
       ({ comments, ink } = applyImageReview(before.content, before.comments, before.imageReview, body.operations, before.rev, author));
@@ -113,7 +116,7 @@ export async function POST(request: NextRequest) {
     content,
     front_matter: displayFrontMatter(content),
     comments: locateThreads(content, result.comments),
-    responses: before.responses,
+    responses: allows(auth, "drafts") ? before.responses : [],
     image_review: ink ?? before.imageReview,
     review_note: reviewNote(key, result.storageId, before.createdAt),
   });

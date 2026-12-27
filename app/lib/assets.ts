@@ -5,6 +5,7 @@ import { noteKey, type Note } from "./notes";
 import {
   ASSET_GRACE_MS,
   ASSET_LIB,
+  ASSET_REF_PATTERN,
   ASSET_RESERVES_PER_HOUR,
   ASSET_TYPES,
   MAX_NOTE_ASSETS,
@@ -121,6 +122,15 @@ export function uploadUrl(config: R2Config, ns: string, id: string, type: AssetT
     url: presign(config, "PUT", objectKey(ns, id), { now, expiresIn: UPLOAD_URL_TTL_SECONDS, headers }),
     headers: { "Content-Type": headers["content-type"], "Content-Length": headers["content-length"] },
   };
+}
+
+/** A shared link should only sign files that the current Markdown includes. */
+export function referencedAssets(note: Note): Note {
+  const assets: Note["assets"] = {};
+  for (const [, id] of note.content.matchAll(ASSET_REF_PATTERN)) {
+    if (note.assets[id]) assets[id] = note.assets[id];
+  }
+  return { ...note, assets };
 }
 
 export function assetUrls(config: R2Config | null, note: Pick<Note, "assetNs" | "assets">, now = Date.now()): Record<string, AssetUrl> {

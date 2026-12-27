@@ -2,5 +2,7 @@
 export function storagePrefix(
   env: Record<string, string | undefined> = process.env,
 ): string {
-  return env.VERCEL_ENV === "preview" ? "marker-commenting-preview-v1:" : "";
+  if (env.VERCEL_ENV !== "preview") return "";
+  // Older previews still accept unauthenticated writes. Never share their fixtures.
+  return env.VERCEL_URL ? `marker-preview:${env.VERCEL_URL}:` : "marker-commenting-preview-v1:";
 }

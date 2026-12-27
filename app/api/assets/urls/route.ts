@@ -1,8 +1,9 @@
+import { allows, principal } from "@/app/lib/access";
 import { NextRequest, NextResponse } from "next/server";
 import { requireNoteKey } from "@/app/lib/noteApi";
 import { applyNoIndexHeaders } from "@/app/lib/robots";
 import { r2Config } from "@/app/lib/r2";
-import { assetUrls } from "@/app/lib/assets";
+import { assetUrls, referencedAssets } from "@/app/lib/assets";
 import { readNote } from "@/app/lib/notes";
 import { shellForNote } from "@/app/lib/embeds";
 
@@ -20,7 +21,8 @@ export async function GET(request: NextRequest) {
   const resolved = requireNoteKey(request, request.nextUrl.searchParams.get("key"));
   if (!resolved.ok) return json(resolved.body, resolved.status);
   const { key } = resolved;
-  const note = await readNote(key);
+  const stored = await readNote(key);
+  const note = stored && !allows(await principal(request), "assets") ? referencedAssets(stored) : stored;
   const urls = note ? assetUrls(config, note) : {};
   const shell = await shellForNote(config, note);
   return json({

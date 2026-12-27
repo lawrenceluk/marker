@@ -1,3 +1,4 @@
+import { requireAccess } from "@/app/lib/access";
 import { NextRequest, NextResponse } from "next/server";
 import {
   applyHandleSessionCookie,
@@ -13,6 +14,8 @@ import { clientFingerprint, requestCreatorId, resolveNoteRef } from "@/app/lib/c
  * one-off session a `/?key=` share produces. The key never reaches the URL.
  */
 export async function GET(request: NextRequest, { params }: { params: Promise<{ ref: string }> }) {
+  const auth = await requireAccess(request);
+  if (auth instanceof Response) return auth;
   const { ref } = await params;
   const id = requestCreatorId(request);
   const result = id

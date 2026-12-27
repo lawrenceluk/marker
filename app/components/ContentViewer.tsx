@@ -105,7 +105,7 @@ export function ContentViewer({ content, markdown, reactionBlocks, comments, res
   return <ReactionContext.Provider value={context}>
     <div className="prose">
       {content ? <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={comments ? [tableShapes, commentMarkup(content, comments)] : [tableShapes]} components={markdownComponents} urlTransform={urlTransform}>{markdown}</ReactMarkdown> :
-        <p className="font-sans-italic italic text-muted">This note is empty. Edit it to add text.</p>}
+        <p className="font-sans-italic italic text-muted">This note is empty.{onReaction && " Edit it to add text."}</p>}
     </div>
   </ReactionContext.Provider>;
 }

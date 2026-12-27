@@ -1,5 +1,6 @@
 "use client";
 
+import { OwnerControl } from "./OwnerControl";
 import { CopyButton } from "./CopyButton";
 import { KeyInput } from "./KeyInput";
 import { secondaryButtonClass } from "./controlStyles";
@@ -10,13 +11,15 @@ import { PreviewTag } from "./Preview";
 
 interface HomeIdleProps {
   onSubmit: (key: string) => void;
-  onRandomize: () => void;
+  owner: boolean;
+  onRandomize?: () => void;
   isLoading: boolean;
   isRandomizing?: boolean;
   folders?: FolderSummary[];
 }
 
 export function HomeIdle({
+  owner,
   onSubmit,
   onRandomize,
   isLoading,
@@ -25,16 +28,18 @@ export function HomeIdle({
 }: HomeIdleProps) {
   return (
     <div className="flex flex-col gap-8">
-      <PreviewTag className="self-end" />
+      <div className="flex flex-wrap items-center justify-end gap-3">
+        <PreviewTag />
+        <OwnerControl owner={owner} />
+      </div>
       <div className="home-intro flex flex-col gap-4">
         <div className="space-y-2">
           <h1 className="page-title">
             Marker
           </h1>
           <p className="text-sm leading-relaxed text-muted">
-            A private markdown pastebin. Each note lives at a secret key that is
-            both its address and its password — no accounts. Use it in the browser,
-            or from AI agents over a small HTTP API; agents can read the instructions at{" "}
+            Markdown notes you can share with a link. Anyone with the key can read a note.
+            Sign in to create or edit one. Agents can find the API instructions at{" "}
             <a href="/llms.txt" className="underline underline-offset-2">/llms.txt</a>.
           </p>
         </div>
@@ -51,7 +56,7 @@ export function HomeIdle({
         isLoading={isLoading}
         isRandomizing={isRandomizing}
       />
-      <RememberedFolders initial={folders} />
+      {owner && <RememberedFolders initial={folders} />}
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import { agentValue } from "../helpers/access";
 import { test, expect, type Locator } from "@playwright/test";
 
 async function activate(locator: Locator, touch: boolean) {
@@ -97,6 +98,7 @@ test("select → icon → type → send, then agent edit/resolve and focused rep
   });
   const id = snapshot.comments[0].id;
   const result = await request.post("/api/comments", {
+    headers: { "x-marker-agent": agentValue },
     data: {
       key,
       if_rev: snapshot.rev,
@@ -207,6 +209,7 @@ test("raw editor remaps the third repeated phrase and retains its thread", async
   await request.post("/api/content", { data: { key, content } });
   const start = content.indexOf("same phrase", content.indexOf("Third:"));
   await request.post("/api/comments", {
+    headers: { "x-marker-agent": agentValue },
     data: {
       key,
       if_rev: 1,

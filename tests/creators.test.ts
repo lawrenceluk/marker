@@ -1,3 +1,4 @@
+import { asOwner, seedRoles, storageCommands } from "./helpers/access";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { NextRequest } from "next/server";
@@ -46,6 +47,7 @@ test("creator index: create, retag, move, rename, delete, expiry, cap, gate and 
   process.env.KV_REST_API_URL = fixture.url;
   process.env.KV_REST_API_TOKEN = "synthetic";
   process.env.VERCEL_ENV = "preview";
+  await seedRoles(fixture);
   try {
     const { creatorHash, noteRef } = await import("../app/lib/creators");
     const contentApi = await import("../app/api/content/route");
@@ -61,11 +63,11 @@ test("creator index: create, retag, move, rename, delete, expiry, cap, gate and 
     const members = (cid: string) => fixture.client.zRange(zset(cid), 0, -1);
     const tagged = async (cid: string, tag: string) => (await fixture.client.sMembers(`${zset(cid)}:t:${tag}`)).sort();
     const counts = (cid: string) => fixture.client.hGetAll(`${zset(cid)}:tags`);
-    const commands = () => fixture.commands.map(c => c[0].toUpperCase());
+    const commands = () => storageCommands(fixture.commands).map(c => c[0].toUpperCase());
     const reset = () => { fixture.commands.length = 0; };
 
     const send = (method: string, path: string, body?: unknown, headers: Record<string, string> = {}) =>
-      new NextRequest(`http://localhost${path}`, {
+      asOwner(`http://localhost${path}`, {
         method,
         headers: { "Content-Type": "application/json", "x-forwarded-for": "203.0.113.7", ...headers },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -293,7 +295,7 @@ test("creator index: create, retag, move, rename, delete, expiry, cap, gate and 
     // Opening a row: ref resolves server-side to a one-off note session.
     const ref = noteRef(A, "n5");
     const open = await openRoute.GET(
-      new NextRequest(`http://localhost/c/open/${ref}`, { headers: { cookie: `marker_creator=${ALICE}` } }),
+      asOwner(`http://localhost/c/open/${ref}`, { headers: { cookie: `marker_creator=${ALICE}` } }),
       { params: Promise.resolve({ ref }) },
     );
     assert.equal(open.status, 303);
@@ -304,7 +306,7 @@ test("creator index: create, retag, move, rename, delete, expiry, cap, gate and 
     const openHandle = openLoc.slice("/n/".length);
     assert.equal(open.cookies.get(sessionKeyCookieName(openHandle))?.value, "n5");
     const wrongCreator = await openRoute.GET(
-      new NextRequest(`http://localhost/c/open/${ref}`, { headers: { cookie: `marker_creator=${genId}` } }),
+      asOwner(`http://localhost/c/open/${ref}`, { headers: { cookie: `marker_creator=${genId}` } }),
       { params: Promise.resolve({ ref }) },
     );
     assert.equal(wrongCreator.headers.get("location"), "/c?error=missing_note");

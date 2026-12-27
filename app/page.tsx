@@ -1,3 +1,4 @@
+import { isOwner } from "./lib/access";
 import type { Metadata } from "next";
 import { HomeEntry } from "./components/HomeEntry";
 import { homeMetadata } from "./lib/homeMetadata";
@@ -94,11 +95,14 @@ export default async function Home({
     );
   }
 
+  const jar = await cookies();
+  let owner = false;
   let folders: FolderSummary[] = [];
   try {
-    folders = await summarizeFolders(readRememberedFolders(await cookies()), clientFingerprint(await headers()));
+    owner = await isOwner(jar);
+    if (owner) folders = await summarizeFolders(readRememberedFolders(jar), clientFingerprint(await headers()));
   } catch {
     // Home must render even if Redis is unavailable; folders are a convenience.
   }
-  return <HomeEntry folders={folders} />;
+  return <HomeEntry owner={owner} folders={folders} />;
 }

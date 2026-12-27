@@ -1,3 +1,4 @@
+import { requireAccess } from "@/app/lib/access";
 import { NextRequest, NextResponse } from "next/server";
 import { generateRandomKey } from "@/app/lib/key";
 import {
@@ -36,6 +37,8 @@ function callerProvesCreator(
 }
 
 export async function POST(request: NextRequest) {
+  const auth = await requireAccess(request);
+  if (auth instanceof Response) return auth;
   // Persist links pass ?key= on API calls for other routes; duplicate must stay on the tab binding.
   const resolved = resolveNoteKey(request, undefined);
   if (!resolved.ok) {

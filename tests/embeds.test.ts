@@ -1,6 +1,6 @@
+import { asAgent, seedRoles } from "./helpers/access";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { NextRequest } from "next/server";
 import { startRedisRest } from "./helpers/redis-rest";
 import { R2_TEST_ENV, startR2Mock } from "./helpers/r2-mock";
 import {
@@ -153,12 +153,13 @@ test("embeds: reserve, text/plain storage, shell upload, limits shared with imag
   const r2 = await startR2Mock();
   Object.assign(process.env, R2_TEST_ENV, { R2_ENDPOINT: r2.url, KV_REST_API_URL: fixture.url, KV_REST_API_TOKEN: "synthetic", VERCEL_ENV: "preview" });
   const realFetch = globalThis.fetch;
+  await seedRoles(fixture);
   try {
     const content = await import("../app/api/content/route");
     const assets = await import("../app/api/assets/route");
     const urls = await import("../app/api/assets/urls/route");
     const req = (path: string, init?: { method?: string; body?: unknown }) =>
-      new NextRequest(`https://marker.test${path}`, {
+      asAgent(`https://marker.test${path}`, {
         method: init?.method ?? "GET",
         body: init?.body === undefined ? undefined : JSON.stringify(init.body),
         headers: { "content-type": "application/json" },

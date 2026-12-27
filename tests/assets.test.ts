@@ -1,6 +1,6 @@
+import { asOwner, seedRoles, storageCommands } from "./helpers/access";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { NextRequest } from "next/server";
 import { startRedisRest } from "./helpers/redis-rest";
 import { R2_TEST_ENV, startR2Mock } from "./helpers/r2-mock";
 import { signature } from "../app/lib/r2";
@@ -51,13 +51,14 @@ test("images: reserve, upload, reference tracking, grace sweep, cascade, alerts 
     return realFetch(input, init);
   }) as typeof fetch;
   const realNow = Date.now;
+  await seedRoles(fixture);
   try {
     const content = await import("../app/api/content/route");
     const assets = await import("../app/api/assets/route");
     const urls = await import("../app/api/assets/urls/route");
     const cron = await import("../app/api/cron/assets-sweep/route");
     const req = (path: string, init?: { method?: string; body?: unknown; headers?: Record<string, string> }) =>
-      new NextRequest(`https://marker.test${path}`, {
+      asOwner(`https://marker.test${path}`, {
         method: init?.method ?? "GET",
         body: init?.body === undefined ? undefined : JSON.stringify(init.body),
         headers: { "content-type": "application/json", ...init?.headers },
@@ -83,14 +84,14 @@ test("images: reserve, upload, reference tracking, grace sweep, cascade, alerts 
     configure();
     fixture.commands.length = 0;
     await write("plain", "# Plain note, again");
-    assert.deepEqual(fixture.commands.map(c => c[0].toUpperCase()), ["EVAL", "EVAL"]);
+    assert.deepEqual(storageCommands(fixture.commands).map(c => c[0].toUpperCase()), ["EVAL", "EVAL"]);
     fixture.commands.length = 0;
     await read("plain");
-    assert.deepEqual(fixture.commands.map(c => c[0].toUpperCase()), ["EVAL"]);
+    assert.deepEqual(storageCommands(fixture.commands).map(c => c[0].toUpperCase()), ["EVAL"]);
     fixture.commands.length = 0;
     await content.PATCH(req("/api/content", { method: "PATCH", body: { key: "plain", new_key: "plain2" } }));
     await content.DELETE(req("/api/content", { method: "DELETE", body: { key: "plain2" } }));
-    assert.deepEqual(fixture.commands.map(c => c[0].toUpperCase()), ["EVAL", "EVAL"]);
+    assert.deepEqual(storageCommands(fixture.commands).map(c => c[0].toUpperCase()), ["EVAL", "EVAL"]);
     const plainKeys = await fixture.client.keys(`${P}assets:*`);
     assert.deepEqual(plainKeys, [], "notes without images touch no asset keys");
 
@@ -108,7 +109,7 @@ test("images: reserve, upload, reference tracking, grace sweep, cascade, alerts 
     const res = await reserve({ key: "trip", content_type: "image/png", size: PNG.length, filename: "dot.png" });
     assert.equal(res.status, 200);
     assert.equal(evals(), 1);
-    assert.equal(fixture.commands.length, 1);
+    assert.equal(storageCommands(fixture.commands).length, 1);
     const reserved = await res.json();
     assert.match(reserved.asset_id, /^[A-Za-z0-9_-]{22}$/);
     assert.equal(reserved.markdown, `![](marker-asset:${reserved.asset_id})`);
@@ -149,7 +150,7 @@ test("images: reserve, upload, reference tracking, grace sweep, cascade, alerts 
     // Referencing it cancels the deletion; the write still costs 2 EVALs.
     fixture.commands.length = 0;
     await write("trip", `${reserved.markdown}\n`, { mode: "append" });
-    assert.deepEqual(fixture.commands.map(c => c[0].toUpperCase()), ["EVAL", "EVAL"]);
+    assert.deepEqual(storageCommands(fixture.commands).map(c => c[0].toUpperCase()), ["EVAL", "EVAL"]);
     info = await read("trip");
     assert.equal(info.assets[0].delete_after, null);
     assert.equal(await sweepScore(`${ns}|trip`), null, "nothing left to sweep");
@@ -200,7 +201,7 @@ test("images: reserve, upload, reference tracking, grace sweep, cascade, alerts 
     // Delete cascades: objects go right away, accounting drops, and the sweep later confirms the prefix is empty.
     fixture.commands.length = 0;
     await content.DELETE(req("/api/content", { method: "DELETE", body: { key: "trip-2" } }));
-    assert.deepEqual(fixture.commands.map(c => c[0].toUpperCase()), ["EVAL"]);
+    assert.deepEqual(storageCommands(fixture.commands).map(c => c[0].toUpperCase()), ["EVAL"]);
     await settle();
     assert.ok(![...r2.objects.keys()].some(k => k.startsWith(`${ns}/`)));
     assert.equal(await fixture.client.hGet(`${P}assets:nsbytes`, ns), null);

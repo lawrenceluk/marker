@@ -1,3 +1,4 @@
+import { asAgent, asOwner, seedRoles } from "./helpers/access";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { NextRequest } from "next/server";
@@ -8,6 +9,7 @@ test("real Lua: API races, combined edit/resolve, lifecycle, isolation and valid
   process.env.KV_REST_API_URL = fixture.url;
   process.env.KV_REST_API_TOKEN = "synthetic";
   process.env.VERCEL_ENV = "preview";
+  await seedRoles(fixture);
   try {
     const notes = await import("../app/lib/notes");
     const api = await import("../app/api/comments/route");
@@ -15,7 +17,7 @@ test("real Lua: API races, combined edit/resolve, lifecycle, isolation and valid
     const browser = browserNoteSession("fixture");
     const post = (body: unknown, cookie = false) =>
       api.POST(
-        new NextRequest("http://localhost/api/comments", {
+        (cookie ? asOwner : asAgent)("http://localhost/api/comments", {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
@@ -162,7 +164,7 @@ test("real Lua: API races, combined edit/resolve, lifecycle, isolation and valid
       "first: same phrase\nsecond: same phrase\nthird: same phrase\nfourth: same phrase";
     const contentPost = (body: unknown) =>
       contentApi.POST(
-        new NextRequest("http://localhost/api/content", {
+        asAgent("http://localhost/api/content", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(body),

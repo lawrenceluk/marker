@@ -1,3 +1,4 @@
+import { requireAccess } from "@/app/lib/access";
 import { NextRequest, NextResponse } from "next/server";
 import { applyNoIndexHeaders } from "@/app/lib/robots";
 import { CREATOR_COOKIE, creatorCookieOptions, normalizeCreatorId } from "@/app/lib/creatorId";
@@ -12,6 +13,8 @@ import { activateFolder, forgetFolder } from "@/app/lib/folders";
  * remembered for the home page's Folders list.
  */
 export async function POST(request: NextRequest) {
+  const auth = await requireAccess(request);
+  if (auth instanceof Response) return auth;
   const isForm = !(request.headers.get("content-type") ?? "").includes("application/json");
   let raw: unknown;
   let forget = false;
@@ -60,7 +63,9 @@ export async function POST(request: NextRequest) {
 }
 
 /** Stop using the active folder in this browser; it stays in the remembered list. */
-export async function DELETE() {
+export async function DELETE(request: NextRequest) {
+  const auth = await requireAccess(request);
+  if (auth instanceof Response) return auth;
   const response = NextResponse.json({ success: true });
   applyNoIndexHeaders(response.headers);
   response.cookies.set(CREATOR_COOKIE, "", creatorCookieOptions(0));

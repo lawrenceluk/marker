@@ -9,7 +9,7 @@ import {
 
 interface KeyInputProps {
   onSubmit: (key: string) => void;
-  onRandomize: () => void;
+  onRandomize?: () => void;
   isLoading: boolean;
   isRandomizing?: boolean;
 }
@@ -51,14 +51,14 @@ export function KeyInput({
           >
             {isLoading ? "Opening…" : "Open note"}
           </button>
-          <button
+          {onRandomize && <button
             type="button"
             onClick={onRandomize}
             disabled={busy}
             className={`w-full sm:w-auto sm:flex-1 ${secondaryButtonClass("md")}`}
           >
             {isRandomizing ? "Creating…" : "New random note"}
-          </button>
+          </button>}
         </div>
       </div>
     </form>

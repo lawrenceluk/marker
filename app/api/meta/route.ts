@@ -1,3 +1,4 @@
+import { requireAccess } from "@/app/lib/access";
 import { NextRequest, NextResponse } from "next/server";
 import { requireNoteKey } from "@/app/lib/noteApi";
 import { markSeen, updateNoteMeta } from "@/app/lib/notes";
@@ -16,6 +17,8 @@ function json(data: unknown, status = 200) {
  * conflicts with content writers.
  */
 export async function PATCH(request: NextRequest) {
+  const auth = await requireAccess(request, "meta");
+  if (auth instanceof Response) return auth;
   let body: Record<string, unknown>;
   try {
     body = await request.json();

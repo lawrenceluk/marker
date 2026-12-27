@@ -17,7 +17,7 @@ export function useNoteRevision(
   noteFetch: NoteFetch = fetch,
 ) {
   const current = useRef(rev);
-  current.current = rev;
+  useEffect(() => { current.current = rev; }, [rev]);
   const [remote, setRemote] = useState<{ identity: string | null; rev: number } | null>(null);
   const noticeRevision = useCallback((next: number) => {
     setRemote(previous => ({ identity, rev: Math.max(next, previous?.identity === identity ? previous.rev : 0) }));

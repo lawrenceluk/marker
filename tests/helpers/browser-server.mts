@@ -1,3 +1,4 @@
+import { seedRoles } from "./access";
 import { spawn, execFileSync } from "node:child_process";
 import { createServer } from "node:https";
 import { request as proxyRequest } from "node:http";
@@ -32,6 +33,9 @@ execFileSync(
   { stdio: "ignore" },
 );
 const fixture = await startRedisRest(17380);
+process.env.VERCEL_ENV = "preview";
+process.env.MARKER_ORIGIN = "https://127.0.0.1:17382";
+await seedRoles(fixture);
 // Served through the HTTPS proxy below, as presigned URLs must be same-scheme for the page.
 const r2 = await startR2Mock({ port: 17383, basePath: "/__r2", cors: true });
 const transcriber = await startTranscriberMock(17384);

@@ -8,7 +8,8 @@ import { CREATOR_COOKIE, normalizeCreatorId } from "../lib/creatorId";
 import { creatorHash } from "../lib/creators";
 import { noteFolderHref } from "../lib/folders";
 import { r2Config } from "../lib/r2";
-import { assetUrlMap } from "../lib/assets";
+import { isOwner } from "../lib/access";
+import { assetUrlMap, referencedAssets } from "../lib/assets";
 import { displayFrontMatter } from "../lib/frontmatter";
 import { shellForNote } from "../lib/embeds";
 import { NoteApp } from "./NoteApp";
@@ -37,8 +38,10 @@ export async function NoteView({
   }
   const r2 = r2Config();
   const jar = await cookies();
+  const owner = await isOwner(jar);
+  const visible = note && !owner ? referencedAssets(note) : note;
   const creatorId = normalizeCreatorId(jar.get(CREATOR_COOKIE)?.value);
-  const creator = note?.cid
+  const creator = owner && note?.cid
     ? {
         hasCreator: true,
         name: note.creatorName,
@@ -51,16 +54,17 @@ export async function NoteView({
   return (
     <>
       <NoteApp
+        owner={owner}
         initialKeyLabel={maskKey(noteKey)}
         noteBinding={noteBinding}
         persistNoteKey={persist ? noteKey : null}
-        initialNote={note ? { content: note.content, rev: note.rev, responses: note.responses } : null}
+        initialNote={note ? { content: note.content, rev: note.rev, responses: owner ? note.responses : [] } : null}
         initialMetadata={note ? displayFrontMatter(note.content) : null}
         initialPersist={persist}
         initialCreator={creator}
         imagesEnabled={r2 !== null}
-        initialAssetUrls={assetUrlMap(r2, note)}
-        initialEmbedShellUrl={(await shellForNote(r2, note))?.url ?? null}
+        initialAssetUrls={assetUrlMap(r2, visible)}
+        initialEmbedShellUrl={(await shellForNote(r2, visible))?.url ?? null}
       />
     </>
   );

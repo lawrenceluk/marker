@@ -15,7 +15,8 @@ export function ScrollActions() {
   useEffect(() => {
     const controls = actions.current!;
     const reader = controls.closest(".note-body")!;
-    const rail = reader.querySelector(".comment-rail")!;
+    // Read-only links have the same scroll controls without an editing rail.
+    const rail = reader.querySelector(".comment-rail");
     let settle: ReturnType<typeof setTimeout> | undefined;
     let canOverlap = false;
 
@@ -29,7 +30,7 @@ export function ScrollActions() {
     function measure() {
       updateEnds();
       const box = controls.getBoundingClientRect();
-      canOverlap = Math.max(reader.getBoundingClientRect().right, rail.getBoundingClientRect().right) > box.left;
+      canOverlap = Math.max(reader.getBoundingClientRect().right, rail?.getBoundingClientRect().right ?? 0) > box.left;
       if (settle) return;
       setHidden(canOverlap && Array.from(reader.querySelectorAll(".prose-table, .rail-card")).some(element => {
         const rect = element.getBoundingClientRect();
@@ -51,10 +52,11 @@ export function ScrollActions() {
 
     measure();
     const sizes = new ResizeObserver(measure);
-    for (const element of [controls, reader, rail, document.body]) sizes.observe(element);
+    for (const element of [controls, reader, document.body]) sizes.observe(element);
+    if (rail) sizes.observe(rail);
     // Closing a thread can restore a card under an arrow without resizing the rail.
     const previews = new MutationObserver(measure);
-    previews.observe(rail, { subtree: true, childList: true, attributeFilter: ["style"] });
+    if (rail) previews.observe(rail, { subtree: true, childList: true, attributeFilter: ["style"] });
     window.addEventListener("scroll", handleScroll, { passive: true });
     window.addEventListener("resize", measure);
     return () => {
