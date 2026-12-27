@@ -21,8 +21,8 @@ test("Marker's CSP is enforced on every page, not report-only", async () => {
 test("the policy: own origin plus storage for frames and uploads, never framed", () => {
   const csp = directives(markerCsp({ R2_ACCOUNT_ID: "acct" }));
   assert.deepEqual(csp["frame-src"], ["'self'", "https://acct.r2.cloudflarestorage.com"]);
-  assert.deepEqual(csp["connect-src"], ["'self'", "https://acct.r2.cloudflarestorage.com"]);
-  assert.deepEqual(csp["script-src"], ["'self'", "'unsafe-inline'"]);
+  assert.deepEqual(csp["connect-src"], ["'self'", "https://acct.r2.cloudflarestorage.com", "https://analytics.luk.xyz"]);
+  assert.deepEqual(csp["script-src"], ["'self'", "'unsafe-inline'", "https://analytics.luk.xyz"]);
   assert.deepEqual(csp["frame-ancestors"], ["'none'"]);
   assert.deepEqual(csp["object-src"], ["'none'"]);
   assert.deepEqual(csp["form-action"], ["'self'"]);
