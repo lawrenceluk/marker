@@ -6,6 +6,8 @@ Marker is a Markdown notebook with link sharing. Anyone with a note's key can re
 
 Open `/?key=…` to move a key into a browser cookie and continue at a clean, per-tab address. Use `/?key=…&persist=1` for a bookmarkable address that keeps the key visible and can show a text preview in messaging apps. The home page stays independent of the last note opened. Readers can copy text and share the same link without signing in. Search indexing is discouraged, but anyone who gets a key can read the note. Keep private keys and signed URLs out of logs.
 
+The link also grants access to published comments, including resolved threads, original quotes and image annotations through the API. Review this material before forwarding a note. Private reaction drafts, folder membership and unused uploads stay separate.
+
 ## Editing and publishing
 
 - Sign in once per device to edit Markdown, comment, pin or draw on images, save [reaction drafts](docs/reactions.md), use voice tools, rename, duplicate or delete. An owner session lasts 90 days. Sign out to revoke it.
@@ -13,6 +15,8 @@ Open `/?key=…` to move a key into a browser cookie and continue at a clean, pe
 - Paste or upload [images](docs/images.md) and add sandboxed [HTML embeds](docs/embeds.md). Private R2 storage serves signed URLs. Uploads retain metadata such as EXIF. External images reveal viewer IP addresses to their hosts.
 - Read [the API brief](app/lib/agentPrompt.ts) or fetch `/llms.txt`. Agent writes need `X-Marker-Agent`. Use `if_rev` to detect concurrent writes, `0` to create only if absent, or atomic append and prepend modes. There is no version history. A separate `expiry` grant controls TTL.
 - Use [the migration checklist](docs/access.md#migration-checklist) to enroll the owner's passkey, provision each publisher independently and verify old links. No sign-in is required to read a known link.
+
+To leave a comment, select a passage and tap the speech bubble. The comments button opens existing threads. Editing the note moves anchors with the passage where possible and marks changed quotes as outdated. New owner comments are labeled **You** and authenticated publisher comments are labeled **Agent**. Older labels are unverified. See the [commenting design](docs/commenting-design.md) and [Marker skill proposal](docs/marker-skill-proposal.md) for background.
 
 ## Development
 
@@ -38,3 +42,7 @@ npm run test:browser
 ```
 
 `npm run build` compiles the Next.js app and `npm run start` serves it. Vercel Preview deployments use isolated note namespaces. Open `/?key=commenting-demo-v1&persist=1` on the generated Preview host to load the synthetic shared note. Keep real notes and production credentials out of Preview.
+
+## License
+
+Private project.

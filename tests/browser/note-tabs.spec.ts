@@ -1,4 +1,6 @@
 import { expect, test } from "@playwright/test";
+import { OWNER_COOKIE } from "../../app/lib/ownerKeys";
+import { sessionKeyCookieName } from "../../app/lib/noteSession";
 import { NOTE_BINDING_HEADER } from "../../app/lib/noteClient";
 import { checkRevision } from "../helpers/api-url";
 
@@ -413,7 +415,7 @@ test("reloading a persist link reuses one handle", async ({ browser, request }, 
   await context.close();
 });
 
-test("cleared session cookies show closed toast on save", async ({
+test("a missing note cookie shows the closed toast while the owner stays signed in", async ({
   browser,
   request,
 }, info) => {
@@ -422,11 +424,29 @@ test("cleared session cookies show closed toast on save", async ({
   const context = await browser.newContext();
   const page = await context.newPage();
   await openOneOff(page, key);
-  await context.clearCookies();
+  await context.clearCookies({ name: sessionKeyCookieName(handleFromUrl(page.url())) });
   await page.getByRole("button", { name: "Edit", exact: true }).click();
   await page.getByPlaceholder("Write markdown…").fill("# E\nedited.");
   await page.getByRole("button", { name: "Save" }).click();
   await expect(page.getByRole("status")).toContainText("This note was closed");
   await expect(page.getByRole("button", { name: "Open" })).toBeVisible();
   await context.close();
+});
+
+test("losing the owner session during editing preserves unsaved text but prevents a write", async ({ page, request }, info) => {
+  const key = `signed-out-${info.project.name}-${Date.now()}`;
+  const content = "# Original";
+  await request.post("/api/content", { data: { key, content, if_rev: 0 } });
+  await openOneOff(page, key);
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  const editor = page.getByPlaceholder("Write markdown…");
+  await editor.fill("# Unsaved");
+  await page.context().clearCookies({ name: OWNER_COOKIE });
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("alert")).toContainText("Sign in to Marker");
+  await expect(editor).toHaveValue("# Unsaved");
+  expect(await noteSnapshot(request, key)).toEqual({ content, rev: 1, exists: true });
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Original" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Edit", exact: true })).toHaveCount(0);
 });

@@ -40,6 +40,7 @@ export function NoteToolbar({
       <button type="button" role="switch" aria-label="Persistent link" aria-checked={persist} aria-disabled={persistDisabled} onClick={() => { if (!persistDisabled) onPersistToggle?.(); }} className="toolbar-menu-item justify-between">
         Persistent link<span className="switch" data-on={persist ? "true" : "false"} aria-hidden="true" />
       </button>
+      <p className="px-4 py-2 text-xs text-muted">Anyone with the link can read the note, comments, quoted text and image markup.</p>
     </ToolbarMenu>
     {commentsButton}
     {onEdit && <ToolbarButton label="Edit" onClick={onEdit} disabled={editDisabled}><Pencil size={18} /></ToolbarButton>}
