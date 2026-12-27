@@ -4,6 +4,8 @@ test.use({ storageState: { cookies: [], origins: [] }, viewport: { width: 390, h
 
 test("a shared note opens on a phone without authentication or private actions", async ({ page }) => {
   const privateCalls: string[] = [];
+  const pageErrors: Error[] = [];
+  page.on("pageerror", error => pageErrors.push(error));
   page.on("request", request => {
     const path = new URL(request.url()).pathname;
     if (/^\/api\/(owner|creator|meta|drafts|tap-select|emoji-suggest|transcribe)/.test(path)) privateCalls.push(path);
@@ -17,6 +19,8 @@ test("a shared note opens on a phone without authentication or private actions",
   await page.getByRole("button", { name: "More", exact: true }).click();
   await expect(page.getByRole("button", { name: "Copy text" })).toBeVisible();
   await expect(page.getByRole("button", { name: /Duplicate note|Change key|Edit tags|Delete/ })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "A plan we can work on together" })).toBeVisible();
+  expect(pageErrors).toEqual([]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   expect(privateCalls).toEqual([]);
 });
