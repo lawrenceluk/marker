@@ -6,9 +6,10 @@ export const PASSWORD_IP_LIMIT = 5;
 export const PASSWORD_GLOBAL_LIMIT = 15;
 export const PASSWORD_LOCKOUT_SECONDS = 15 * 60;
 
+// OWASP Password Storage Cheat Sheet minimum for scrypt at N=2^15, r=8 is p=3.
 const SCRYPT_N = 32768;
 const SCRYPT_R = 8;
-const SCRYPT_P = 1;
+const SCRYPT_P = 3;
 const SCRYPT_KEYLEN = 32;
 const SCRYPT_MAXMEM = 64 * 1024 * 1024;
 
@@ -34,20 +35,26 @@ function deriveScrypt(password: string, salt: string, n: number, r: number, p: n
   });
 }
 
+export function normalizePassword(value: string): string {
+  return value.normalize("NFC");
+}
+
 export function validatePassword(value: unknown): string | null {
   if (typeof value !== "string") return "Enter a password.";
-  if ([...value].length < MIN_PASSWORD_LENGTH) {
+  const normalized = normalizePassword(value);
+  if ([...normalized].length < MIN_PASSWORD_LENGTH) {
     return `Password must be at least ${MIN_PASSWORD_LENGTH} characters.`;
   }
-  if (Buffer.byteLength(value, "utf8") > MAX_PASSWORD_BYTES) {
+  if (Buffer.byteLength(normalized, "utf8") > MAX_PASSWORD_BYTES) {
     return "Password is too long.";
   }
   return null;
 }
 
 export async function hashPassword(password: string): Promise<string> {
+  const normalized = normalizePassword(password);
   const salt = randomBytes(16).toString("base64url");
-  const derived = await deriveScrypt(password, salt, SCRYPT_N, SCRYPT_R, SCRYPT_P);
+  const derived = await deriveScrypt(normalized, salt, SCRYPT_N, SCRYPT_R, SCRYPT_P);
   const record: StoredPassword = {
     alg: "scrypt",
     n: SCRYPT_N,
@@ -67,8 +74,8 @@ function parseStoredPassword(stored: string | null): { record: StoredPassword; h
       parsed.alg !== "scrypt"
       || typeof parsed.salt !== "string" || parsed.salt.length < 16
       || typeof parsed.hash !== "string"
-      || !Number.isInteger(parsed.n) || parsed.n! < 16384 || parsed.n! > 65536
-      || !Number.isInteger(parsed.r) || parsed.r! < 1 || parsed.r! > 16
+      || !Number.isInteger(parsed.n) || parsed.n! < 16384 || parsed.n! > SCRYPT_N
+      || !Number.isInteger(parsed.r) || parsed.r! < 1 || parsed.r! > SCRYPT_R
       || !Number.isInteger(parsed.p) || parsed.p! < 1 || parsed.p! > 4
     ) return null;
     const hashBuf = Buffer.from(parsed.hash, "base64url");
@@ -80,13 +87,14 @@ function parseStoredPassword(stored: string | null): { record: StoredPassword; h
 }
 
 export async function verifyPassword(password: string, stored: string | null): Promise<boolean> {
+  const normalized = normalizePassword(password);
   const parsed = parseStoredPassword(stored);
   if (!parsed) {
-    const dummy = await deriveScrypt(password, DUMMY_SALT, SCRYPT_N, SCRYPT_R, SCRYPT_P);
+    const dummy = await deriveScrypt(normalized, DUMMY_SALT, SCRYPT_N, SCRYPT_R, SCRYPT_P);
     timingSafeEqual(dummy, DUMMY_HASH);
     return false;
   }
   const { record, hashBuf } = parsed;
-  const derived = await deriveScrypt(password, record.salt, record.n, record.r, record.p);
+  const derived = await deriveScrypt(normalized, record.salt, record.n, record.r, record.p);
   return derived.length === hashBuf.length && timingSafeEqual(derived, hashBuf);
 }

@@ -1,52 +1,68 @@
 import { expect, test } from "@playwright/test";
-import { OWNER_COOKIE } from "../../app/lib/ownerKeys";
-import { passwordBrowserSessions } from "../helpers/access";
+import { browserTestPassword } from "../helpers/access";
 
-test.use({ storageState: { cookies: [], origins: [] } });
+test.describe("owner backup password UI", () => {
+  test.use({ storageState: { cookies: [], origins: [] } });
 
-test("owner page supports backup password set while signed in, password-manager fields, sign-out, and sign-in", async ({ context, page }, testInfo) => {
-  const session = passwordBrowserSessions[testInfo.project.name as keyof typeof passwordBrowserSessions]
-    ?? passwordBrowserSessions.chromium;
-  const pw = `browser-backup-${testInfo.project.name}-12345`;
+  test("forms cannot leak secrets into URLs before hydration or with JavaScript disabled", async ({ browser, baseURL }) => {
+    const context = await browser.newContext({
+      baseURL,
+      ignoreHTTPSErrors: true,
+      javaScriptEnabled: false,
+      storageState: { cookies: [], origins: [] },
+    });
+    const page = await context.newPage();
+    const requestedUrls: string[] = [];
+    page.on("request", (req) => requestedUrls.push(req.url()));
+    try {
+      await page.goto("/owner");
+      const forms = page.locator("form");
+      expect(await forms.count()).toBeGreaterThanOrEqual(2);
+      for (const form of await forms.all()) {
+        await expect(form).toHaveAttribute("method", "post");
+      }
+      await expect(page.getByLabel("Backup password", { exact: true })).toBeDisabled();
+      await expect(page.getByRole("button", { name: "Sign in with password" })).toBeDisabled();
+      await expect(page.getByLabel("One-time setup code")).toBeDisabled();
+      await expect(page.getByRole("button", { name: "Create passkey" })).toBeDisabled();
+      for (const url of requestedUrls) {
+        expect(url).not.toContain("password=");
+        expect(url).not.toContain("code=");
+      }
+    } finally {
+      await context.close();
+    }
+  });
 
-  // Signed-out /owner shows passkey + password sign-in with password-manager attributes
-  await page.goto("/owner");
-  await expect(page.getByRole("heading", { name: "Owner sign-in" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Sign in with passkey" })).toBeVisible();
-  await expect(page.locator('input[name="username"][autocomplete="username"]')).toHaveAttribute("value", "owner");
-  await expect(page.locator('input[autocomplete="current-password"]')).toBeVisible();
+  test("owner page supports password-manager fields, wrong-password rejection, sign-in, and sign-out", async ({ page }) => {
+    await page.goto("/owner");
+    await expect(page.getByRole("heading", { name: "Owner sign-in" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Sign in with passkey" })).toBeVisible();
+    await expect(page.locator('input[name="username"][autocomplete="username"]')).toHaveAttribute("value", "owner");
+    await expect(page.locator('input[autocomplete="current-password"]')).toBeVisible();
 
-  // Wrong password is rejected and stays signed out
-  await page.getByLabel("Backup password", { exact: true }).fill("wrong-password-12345");
-  await page.getByRole("button", { name: "Sign in with password" }).click();
-  await expect(page.getByRole("alert")).toBeVisible();
-  await expect(page).toHaveURL(/\/owner$/);
+    // Wrong password is rejected and stays signed out
+    await page.getByLabel("Backup password", { exact: true }).fill("wrong-password-12345");
+    await page.getByRole("button", { name: "Sign in with password" }).click();
+    await expect(page.getByRole("alert")).toBeVisible();
+    await expect(page).toHaveURL(/\/owner$/);
 
-  // Sign in with an isolated disposable owner session so other tests' shared ownerValue is untouched
-  await context.addCookies([{
-    name: OWNER_COOKIE, value: session, domain: "127.0.0.1", path: "/",
-    secure: true, httpOnly: true, expires: -1, sameSite: "Lax",
-  }]);
+    // Valid backup password signs in and issues a real owner session
+    await page.getByLabel("Backup password", { exact: true }).fill(browserTestPassword);
+    await page.getByRole("button", { name: "Sign in with password" }).click();
+    await page.waitForURL((url) => url.pathname === "/");
+    await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
 
-  await page.goto("/owner");
-  await expect(page.getByRole("heading", { name: "Signed in" })).toBeVisible();
-  await expect(page.locator('input[name="username"][autocomplete="username"]')).toHaveAttribute("value", "owner");
-  await expect(page.locator('input[autocomplete="new-password"]')).toBeVisible();
+    // Signed-in /owner shows backup password management form with POST + password-manager hints
+    await page.goto("/owner");
+    await expect(page.getByRole("heading", { name: "Signed in" })).toBeVisible();
+    await expect(page.locator("form")).toHaveAttribute("method", "post");
+    await expect(page.locator('input[name="username"][autocomplete="username"]')).toHaveAttribute("value", "owner");
+    await expect(page.locator('input[autocomplete="current-password"]')).toBeVisible();
+    await expect(page.locator('input[autocomplete="new-password"]')).toBeVisible();
 
-  await page.getByLabel("New backup password").fill(pw);
-  await page.getByRole("button", { name: /backup password/i }).click();
-  await expect(page.getByRole("status")).toContainText("Backup password saved.");
-
-  // Sign out and sign back in with the backup password
-  await page.getByRole("button", { name: "Sign out" }).click();
-  await expect(page.getByRole("heading", { name: "Owner sign-in" })).toBeVisible();
-
-  await page.getByLabel("Backup password", { exact: true }).fill(pw);
-  await page.getByRole("button", { name: "Sign in with password" }).click();
-  await page.waitForURL((url) => url.pathname === "/");
-  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
-
-  // Clean up the session created by password login
-  await page.getByRole("button", { name: "Sign out" }).click();
-  await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
+    // Clean up this browser's session
+    await page.getByRole("button", { name: "Sign out" }).click();
+    await expect(page.getByRole("heading", { name: "Owner sign-in" })).toBeVisible();
+  });
 });

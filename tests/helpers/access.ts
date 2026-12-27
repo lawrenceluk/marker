@@ -4,10 +4,7 @@ import type { startRedisRest } from "./redis-rest";
 
 // Synthetic fixtures for disposable, local Redis only. Nothing in the app accepts test credentials.
 export const ownerValue = "o".repeat(43);
-export const passwordBrowserSessions = {
-  chromium: "p".repeat(43),
-  "iphone-webkit": "q".repeat(43),
-} as const;
+export const browserTestPassword = "browser-seeded-backup-pass-1";
 export const agentValue = "a".repeat(43);
 export const allScopes = ["content", "comments", "drafts", "assets", "meta", "expiry"];
 export const agentConfig = JSON.stringify([{ name: "fixture", sha256: digest(agentValue), scopes: allScopes }]);
@@ -32,5 +29,7 @@ export function asAgent(url: string, init?: ConstructorParameters<typeof NextReq
 
 /** Keep the old storage round-trip assertions separate from the one session lookup. */
 export function storageCommands(commands: string[][]) {
-  return commands.filter(([op, key]) => !(op.toUpperCase() === "GET" && key === sessionKey(ownerValue)));
+  return commands.filter(([op, key]) => !(
+    (op.toUpperCase() === "GET" || op.toUpperCase() === "MGET") && key === sessionKey(ownerValue)
+  ));
 }
