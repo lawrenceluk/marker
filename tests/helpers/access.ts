@@ -4,6 +4,10 @@ import type { startRedisRest } from "./redis-rest";
 
 // Synthetic fixtures for disposable, local Redis only. Nothing in the app accepts test credentials.
 export const ownerValue = "o".repeat(43);
+export const passwordBrowserSessions = {
+  chromium: "p".repeat(43),
+  "iphone-webkit": "q".repeat(43),
+} as const;
 export const agentValue = "a".repeat(43);
 export const allScopes = ["content", "comments", "drafts", "assets", "meta", "expiry"];
 export const agentConfig = JSON.stringify([{ name: "fixture", sha256: digest(agentValue), scopes: allScopes }]);

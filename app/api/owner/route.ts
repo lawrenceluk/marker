@@ -7,12 +7,16 @@ import {
   type RegistrationResponseJSON,
 } from "@simplewebauthn/server";
 import { NextRequest, NextResponse } from "next/server";
-import { denied, sameOrigin } from "@/app/lib/access";
+import { denied, isOwner, sameOrigin } from "@/app/lib/access";
 import { clientFingerprint } from "@/app/lib/creators";
 import {
   CHALLENGE_COOKIE, CHALLENGE_SECONDS, OWNER_COOKIE, SESSION_SECONDS,
   digest, matchesSecret, ownerKey, ownerOrigin, randomSecret, sessionKey, validSecret,
 } from "@/app/lib/ownerKeys";
+import {
+  MAX_PASSWORD_BYTES, PASSWORD_GLOBAL_LIMIT, PASSWORD_IP_LIMIT, PASSWORD_LOCKOUT_SECONDS,
+  hashPassword, validatePassword, verifyPassword,
+} from "@/app/lib/ownerPassword";
 import { redis } from "@/app/lib/redis";
 import { applyNoIndexHeaders } from "@/app/lib/robots";
 
@@ -64,7 +68,8 @@ async function readBody(request: Request) {
     chunks.push(value);
   }
   return JSON.parse(Buffer.concat(chunks).toString("utf8")) as {
-    action?: string; code?: string; response?: RegistrationResponseJSON | AuthenticationResponseJSON;
+    action?: string; code?: string; password?: string;
+    response?: RegistrationResponseJSON | AuthenticationResponseJSON;
   };
 }
 
@@ -72,6 +77,29 @@ const LIMIT = `
   local attempts = redis.call("INCR", KEYS[1])
   if attempts == 1 then redis.call("EXPIRE", KEYS[1], 300) end
   return attempts
+`;
+
+const CHECK_LOCKOUT = `
+  local ip = tonumber(redis.call("GET", KEYS[1]) or "0")
+  local global = tonumber(redis.call("GET", KEYS[2]) or "0")
+  if ip >= tonumber(ARGV[1]) then
+    return math.max(1, redis.call("TTL", KEYS[1]))
+  end
+  if global >= tonumber(ARGV[2]) then
+    return math.max(1, redis.call("TTL", KEYS[2]))
+  end
+  return 0
+`;
+
+const RECORD_FAILURE = `
+  local window = tonumber(ARGV[1])
+  local ipLimit = tonumber(ARGV[2])
+  local globalLimit = tonumber(ARGV[3])
+  local ip = redis.call("INCR", KEYS[1])
+  if ip == 1 or ip >= ipLimit then redis.call("EXPIRE", KEYS[1], window) end
+  local global = redis.call("INCR", KEYS[2])
+  if global == 1 or global >= globalLimit then redis.call("EXPIRE", KEYS[2], window) end
+  return ip
 `;
 
 // Even a concurrent assertion must advance from the record it verified. Synced
@@ -98,9 +126,63 @@ export async function POST(request: NextRequest) {
   const expectedOrigin = ownerOrigin();
   const rpID = new URL(expectedOrigin).hostname;
   const recordKey = ownerKey("passkey");
+  const passwordKey = ownerKey("password");
   const enrollment = process.env.MARKER_ENROLL_SHA256;
+  const clientHash = digest(clientFingerprint(request.headers));
+  const limitKey = ownerKey(`limit:${clientHash}`);
+
+  if (action === "password-set") {
+    if (await redis.eval<number[], number>(LIMIT, [limitKey], []) > 30) {
+      return json({ error: "Too many attempts. Try again in five minutes." }, 429);
+    }
+    if (!await isOwner(request.cookies)) return denied(401);
+    const passwordError = validatePassword(body.password);
+    if (passwordError) return json({ error: passwordError }, 400);
+    const encoded = await hashPassword(body.password!);
+    const ipFailKey = ownerKey(`pw-fail:ip:${clientHash}`);
+    const globalFailKey = ownerKey("pw-fail:global");
+    await redis.set(passwordKey, encoded);
+    const oldSession = request.cookies.get(OWNER_COOKIE)?.value;
+    if (validSecret(oldSession)) await redis.del(sessionKey(oldSession));
+    await redis.del(ipFailKey, globalFailKey);
+    return issueSession();
+  }
+
+  if (action === "password-login") {
+    const ipFailKey = ownerKey(`pw-fail:ip:${clientHash}`);
+    const globalFailKey = ownerKey("pw-fail:global");
+    const retryAfter = await redis.eval<number[], number>(
+      CHECK_LOCKOUT, [ipFailKey, globalFailKey], [PASSWORD_IP_LIMIT, PASSWORD_GLOBAL_LIMIT],
+    );
+    if (retryAfter > 0) {
+      const response = json({ error: "Too many failed attempts. Try again later." }, 429);
+      response.headers.set("Retry-After", String(retryAfter));
+      return response;
+    }
+    if (typeof body.password !== "string" || body.password.length === 0) {
+      return json({ error: "Enter your password." }, 400);
+    }
+    if (Buffer.byteLength(body.password, "utf8") > MAX_PASSWORD_BYTES) {
+      await redis.eval<number[], number>(
+        RECORD_FAILURE, [ipFailKey, globalFailKey],
+        [PASSWORD_LOCKOUT_SECONDS, PASSWORD_IP_LIMIT, PASSWORD_GLOBAL_LIMIT],
+      );
+      return denied(401);
+    }
+    const stored = await redis.get<string>(passwordKey);
+    const ok = await verifyPassword(body.password, stored);
+    if (!ok) {
+      await redis.eval<number[], number>(
+        RECORD_FAILURE, [ipFailKey, globalFailKey],
+        [PASSWORD_LOCKOUT_SECONDS, PASSWORD_IP_LIMIT, PASSWORD_GLOBAL_LIMIT],
+      );
+      return denied(401);
+    }
+    await redis.del(ipFailKey, globalFailKey);
+    return issueSession();
+  }
+
   if (action === "register-options" || action === "login-options") {
-    const limitKey = ownerKey(`limit:${digest(clientFingerprint(request.headers))}`);
     if (await redis.eval<number[], number>(LIMIT, [limitKey], []) > 30) {
       return json({ error: "Too many attempts. Try again in five minutes." }, 429);
     }

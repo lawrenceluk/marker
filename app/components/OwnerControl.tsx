@@ -52,7 +52,7 @@ export function OwnerControl({ owner = false, enroll = false, enterFolder = fals
     } catch {
       report(owner ? "Couldn’t sign out. Try again." : enroll
         ? "Couldn’t create a passkey. Check your setup code and try again."
-        : "Couldn’t sign in. Try again with the owner’s passkey.");
+        : "Couldn’t sign in with a passkey. Try again or visit /owner to use your backup password.");
       setBusy(false);
     }
   }

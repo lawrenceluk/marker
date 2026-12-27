@@ -149,3 +149,144 @@ test("bounded challenge issuance per client", async () => {
   for (let i = 0; i < 30; i++) assert.equal((await call("login-options", {}, undefined, headers)).status, 200);
   assert.equal((await call("login-options", {}, undefined, headers)).status, 429);
 });
+
+async function registerOwnerSession() {
+  const device = authenticator();
+  const reg = await options(true);
+  const regResult = await call("register", { response: device.register(reg.input.challenge) }, reg.cookie);
+  assert.equal(regResult.status, 200);
+  return regResult.cookies.get(OWNER_COOKIE)!.value;
+}
+
+test("backup password setup requires an active owner session and enforces hardening", async () => {
+  process.env.MARKER_OWNER_GENERATION = "pw-setup-test";
+  process.env.MARKER_ENROLL_SHA256 = digest(code);
+  try {
+    const pw1 = "correct-horse-battery-1";
+    const pw2 = "correct-horse-battery-2";
+
+    // Unauthenticated, setup code alone, share-link/creator/agent holders, CSRF all refused
+    assert.equal((await call("password-set", { password: pw1 })).status, 401);
+    assert.equal((await call("password-set", { password: pw1, code })).status, 401);
+    assert.equal((await call("password-set", { password: pw1 }, "marker-note=some-note-key")).status, 401);
+    assert.equal((await call("password-set", { password: pw1 }, undefined, { authorization: `Bearer ${randomSecret()}` })).status, 401);
+    assert.equal((await call("password-set", { password: pw1 }, undefined, { "x-marker-agent": randomSecret() })).status, 403);
+    assert.equal((await call("password-set", { password: pw1 }, undefined, { origin: "https://evil.test" })).status, 403);
+    assert.equal((await call("password-set", { password: pw1 }, undefined, { "sec-fetch-site": "cross-site" })).status, 403);
+
+    const session = await registerOwnerSession();
+    delete process.env.MARKER_ENROLL_SHA256;
+
+    // Cross-origin and cross-site requests refused even with a valid owner session
+    assert.equal((await call("password-set", { password: pw1 }, `${OWNER_COOKIE}=${session}`, { origin: "https://evil.test" })).status, 403);
+    assert.equal((await call("password-set", { password: pw1 }, `${OWNER_COOKIE}=${session}`, { "sec-fetch-site": "cross-site" })).status, 403);
+
+    // Minimum length of 12 enforced
+    assert.equal((await call("password-set", { password: "short123456" }, `${OWNER_COOKIE}=${session}`)).status, 400);
+    assert.equal((await call("password-set", { password: "" }, `${OWNER_COOKIE}=${session}`)).status, 400);
+
+    // Signed-in owner sets backup password; session rotates and scrypt hash is stored
+    const first = await call("password-set", { password: pw1 }, `${OWNER_COOKIE}=${session}`);
+    assert.equal(first.status, 200);
+    const firstCookie = first.cookies.get(OWNER_COOKIE);
+    assert.ok(firstCookie?.httpOnly && firstCookie.secure && firstCookie.sameSite === "lax" && firstCookie.path === "/");
+    assert.equal(firstCookie.maxAge, SESSION_SECONDS);
+    assert.ok(firstCookie.value !== session);
+    assert.equal(await fixture.client.exists(sessionKey(session)), 0);
+    assert.ok((await fixture.client.ttl(sessionKey(firstCookie.value))) > SESSION_SECONDS - 60);
+
+    // Stored record is a slow scrypt hash with salt, never plaintext
+    const stored = await fixture.client.get(ownerKey("password"));
+    assert.ok(stored && !stored.includes(pw1));
+    const parsed = JSON.parse(stored);
+    assert.equal(parsed.alg, "scrypt");
+    assert.ok(typeof parsed.salt === "string" && parsed.salt.length >= 16);
+    assert.ok(typeof parsed.hash === "string" && parsed.hash.length >= 32);
+
+    // Signed-in owner CAN change the password; old session is rotated and old password stops working
+    const change = await call("password-set", { password: pw2 }, `${OWNER_COOKIE}=${firstCookie.value}`);
+    assert.equal(change.status, 200);
+    const rotatedCookie = change.cookies.get(OWNER_COOKIE);
+    assert.ok(rotatedCookie && rotatedCookie.value !== firstCookie.value);
+    assert.equal(await fixture.client.exists(sessionKey(firstCookie.value)), 0);
+    assert.equal(await fixture.client.exists(sessionKey(rotatedCookie.value)), 1);
+
+    assert.equal((await call("password-login", { password: pw1 }, undefined, { "x-forwarded-for": "198.51.100.2" })).status, 401);
+    assert.equal((await call("password-login", { password: pw2 }, undefined, { "x-forwarded-for": "198.51.100.2" })).status, 200);
+  } finally {
+    delete process.env.MARKER_OWNER_GENERATION;
+  }
+});
+
+test("password login defends against CSRF, session fixation, wrong password, and respects generation recovery", async () => {
+  process.env.MARKER_OWNER_GENERATION = "pw-login-test";
+  process.env.MARKER_ENROLL_SHA256 = digest(code);
+  try {
+    const pw = "windows-pc-backup-passphrase";
+    // No password configured yet -> 401
+    assert.equal((await call("password-login", { password: pw }, undefined, { "x-forwarded-for": "198.51.100.4" })).status, 401);
+
+    const session = await registerOwnerSession();
+    assert.equal((await call("password-set", { password: pw }, `${OWNER_COOKIE}=${session}`)).status, 200);
+
+    // CSRF and agent header rejections even with valid password
+    assert.equal((await call("password-login", { password: pw }, undefined, { origin: "https://evil.test" })).status, 403);
+    assert.equal((await call("password-login", { password: pw }, undefined, { "sec-fetch-site": "cross-site" })).status, 403);
+    assert.equal((await call("password-login", { password: pw }, undefined, { "x-marker-agent": randomSecret() })).status, 403);
+
+    // Wrong password -> 401, no cookie
+    const bad = await call("password-login", { password: "wrong-password-12345" }, undefined, { "x-forwarded-for": "198.51.100.5" });
+    assert.equal(bad.status, 401);
+    assert.equal(bad.cookies.get(OWNER_COOKIE), undefined);
+
+    // Session fixation defense: planted cookie is ignored and replaced with a fresh session
+    const planted = randomSecret();
+    const good = await call("password-login", { password: pw }, `${OWNER_COOKIE}=${planted}`, { "x-forwarded-for": "198.51.100.5" });
+    assert.equal(good.status, 200);
+    const issued = good.cookies.get(OWNER_COOKIE);
+    assert.ok(issued && issued.value !== planted);
+    assert.equal(await fixture.client.exists(sessionKey(planted)), 0);
+    assert.equal(await fixture.client.exists(sessionKey(issued.value)), 1);
+
+    // Generation rotation wipes password and session
+    process.env.MARKER_OWNER_GENERATION = "pw-login-test-next";
+    assert.equal(await fixture.client.exists(sessionKey(issued.value)), 0);
+    assert.equal((await call("password-login", { password: pw }, undefined, { "x-forwarded-for": "198.51.100.6" })).status, 401);
+  } finally {
+    delete process.env.MARKER_OWNER_GENERATION;
+  }
+});
+
+test("password login enforces per-IP and global owner lockouts after repeated failures", async () => {
+  process.env.MARKER_OWNER_GENERATION = "pw-lockout-test";
+  process.env.MARKER_ENROLL_SHA256 = digest(code);
+  try {
+    const pw = "lockout-test-passphrase-1";
+    const session = await registerOwnerSession();
+    assert.equal((await call("password-set", { password: pw }, `${OWNER_COOKIE}=${session}`)).status, 200);
+
+    // Per-IP lockout: 5 failures from one IP -> 6th (even with right password) returns 429
+    const ip1 = { "x-forwarded-for": "203.0.113.1" };
+    for (let i = 0; i < 5; i++) {
+      assert.equal((await call("password-login", { password: "wrong-password-attempt" }, undefined, ip1)).status, 401);
+    }
+    const lockedIp = await call("password-login", { password: pw }, undefined, ip1);
+    assert.equal(lockedIp.status, 429);
+    assert.ok(Number(lockedIp.headers.get("retry-after")) > 0);
+
+    // A different IP is not yet locked out and can still sign in
+    const ip2 = { "x-forwarded-for": "203.0.113.2" };
+    assert.equal((await call("password-login", { password: pw }, undefined, ip2)).status, 200);
+
+    // Global owner lockout across distinct IPs (15 failures -> 16th from fresh IP returns 429)
+    for (let i = 0; i < 15; i++) {
+      const headers = { "x-forwarded-for": `203.0.113.${10 + i}` };
+      assert.equal((await call("password-login", { password: "wrong-distributed-guess" }, undefined, headers)).status, 401);
+    }
+    const lockedGlobal = await call("password-login", { password: pw }, undefined, { "x-forwarded-for": "203.0.113.99" });
+    assert.equal(lockedGlobal.status, 429);
+    assert.ok(Number(lockedGlobal.headers.get("retry-after")) > 0);
+  } finally {
+    delete process.env.MARKER_OWNER_GENERATION;
+  }
+});
