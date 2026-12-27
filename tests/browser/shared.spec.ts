@@ -8,12 +8,12 @@ test("a shared note opens on a phone without authentication or private actions",
   page.on("pageerror", error => pageErrors.push(error));
   page.on("request", request => {
     const path = new URL(request.url()).pathname;
-    if (/^\/api\/(owner|creator|meta|drafts|tap-select|emoji-suggest|transcribe)/.test(path)) privateCalls.push(path);
+    if (/^\/api\/(owner|creator|comments|meta|drafts|tap-select|emoji-suggest|transcribe)/.test(path)) privateCalls.push(path);
   });
   await page.goto("/?key=commenting-demo-v1&persist=1");
   await expect(page.getByRole("heading", { name: "A plan we can work on together" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: /^(Edit|Comments|Delete)$/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^(Edit|Comments|Delete)\b/ })).toHaveCount(0);
   await page.getByRole("button", { name: "Share", exact: true }).click();
   await expect(page.getByRole("button", { name: "Copy link" })).toBeEnabled();
   await expect(page.getByRole("dialog", { name: "Share options" })).toContainText("Anyone with the link can read");

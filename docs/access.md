@@ -25,7 +25,7 @@ The owner may use all delegated operations. An agent needs each named scope. Oth
 | GET `/og?key=…`, persistent page metadata | Link-holder | Chat previews can read the opening snippet with the supplied key. |
 | GET, POST, DELETE `/api/session` | Link-holder | The home screen and publishers bind, restore, persist or forget one browser's key. Forgetting a binding never deletes a note. |
 | GET `/api/content`, `/api/revision` | Link-holder | Viewers, polling and read-back checks need the current note, revision and existence at an exact key. Reading can record coarse last access. Only a signed-in owner reading via the browser binding marks it seen automatically. |
-| GET `/api/comments?status=open\|resolved\|all` | Link-holder | Review readers can retrieve published threads, pins, ink and a snapshot for a known note. Historical labels are unverified. |
+| GET `/api/comments?status=open\|resolved\|all` | Link-holder | The signed-out page hides the comments panel. Anyone with the key can still retrieve published threads, original quotes, pins, ink and a snapshot through this API. Historical labels are unverified. |
 | GET `/api/assets/urls` and file links | Link-holder | Readers refresh signed URLs for referenced images, posters and embeds. The complete upload index requires the owner or `assets`. R2 validates each short-lived signed URL. |
 | POST `/api/content`, editor | Owner or agent with `content` | Publishers may create, overwrite, append or prepend. `if_rev` is a concurrency check, including `0` for create-only. A conflict returns 409. |
 | POST `/api/content` with `ttl`, including `0` or `null` | Owner or agent with `content` and `expiry` | Expiry can remove the only copy. Omitting the field preserves the existing expiry. |
@@ -50,7 +50,7 @@ The owner may use all delegated operations. An agent needs each named scope. Oth
 
 ## Migration checklist
 
-1. Keep the existing note Redis namespace, storage and signing configuration. No note rewrite, key reissue or bookmark migration is required. Check publishing clients and retire old unguarded deployment URLs with access to the same backing store at cutover. Preserve a rollback build with the gate intact. Reverting to key-only writes would reopen access.
+1. Keep the existing note Redis namespace, storage and server-only `MARKER_REF_SECRET` required for production tab bindings and folder references. No note rewrite, key reissue or bookmark migration is required. Check publishing clients and retire old unguarded deployment URLs with access to the same backing store at cutover. Preserve a rollback build with the gate intact. Reverting to key-only writes would reopen access.
 2. Prepare one token per service, with the minimum scopes below. Install the publisher changes before switching the server. Readers can continue unchanged. There is no grace mode for unauthenticated writes.
 3. The owner privately generates a setup code, installs only its verifier, then enrolls on the exact production host after an authorized deployment. Until setup is complete the owner cannot edit. A missing setup verifier leaves enrollment closed.
 4. Check an old link in a signed-out browser, then sign in and verify editing, folder access and logout. Confirm each publisher can create a disposable note, verify its bytes and detect a stale revision. Check that no publisher can list a folder or delete the note. Remove the setup verifier and invalidate old deployments retaining it. Remove the local one-time setup file securely.
