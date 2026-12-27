@@ -1,6 +1,6 @@
 export const dynamic = "force-static";
 
-/** Apple Universal Links association for the native Marker iPhone app; also served at /.well-known/apple-app-site-association via rewrite. */
+/** Apple Universal Links and WebCredentials association for the native Marker iPhone app; also served at /.well-known/apple-app-site-association via rewrite. */
 export const APPLE_APP_SITE_ASSOCIATION = {
   applinks: {
     details: [
@@ -8,11 +8,12 @@ export const APPLE_APP_SITE_ASSOCIATION = {
         appIDs: ["8YU75HJDUV.com.lawluk.marker"],
         components: [
           { "/": "/", "?": { key: "?*" }, comment: "Bearer note links" },
-          { "/": "/n/*", comment: "Session note links" },
-          { "/": "/c", comment: "Creator folder" },
         ],
       },
     ],
+  },
+  webcredentials: {
+    apps: ["8YU75HJDUV.com.lawluk.marker"],
   },
 } as const;
 
