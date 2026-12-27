@@ -1,6 +1,6 @@
+import { asOwner, seedRoles } from "./helpers/access";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { NextRequest } from "next/server";
 import type { ResponseEntry } from "../app/lib/responses";
 import { startRedisRest } from "./helpers/redis-rest";
 
@@ -25,13 +25,14 @@ test("choice drafts, removed submission, conflicts and read-back share the note 
   process.env.KV_REST_API_URL = fixture.url;
   process.env.KV_REST_API_TOKEN = "synthetic";
   process.env.VERCEL_ENV = "preview";
+  await seedRoles(fixture);
   try {
     const notes = await import("../app/lib/notes");
     const api = await import("../app/api/drafts/route");
-    const post = (body: unknown) => api.POST(new NextRequest("http://localhost/api/drafts", {
+    const post = (body: unknown) => api.POST(asOwner("http://localhost/api/drafts", {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
     }));
-    const get = () => api.GET(new NextRequest("http://localhost/api/drafts?key=fixture"));
+    const get = () => api.GET(asOwner("http://localhost/api/drafts?key=fixture"));
     await notes.writeNote("fixture", content, { ifRev: 0, ttl: 90 });
     const initial = await (await get()).json();
     assert.equal(initial.blocks.length, 3);
@@ -59,7 +60,7 @@ test("choice drafts, removed submission, conflicts and read-back share the note 
     assert.equal("submitted_at" in readback.responses[0], false);
     assert.equal(readback.responses[0].active, true);
     const contentApi = await import("../app/api/content/route");
-    const contentReadback = await (await contentApi.GET(new NextRequest("http://localhost/api/content?key=fixture"))).json();
+    const contentReadback = await (await contentApi.GET(asOwner("http://localhost/api/content?key=fixture"))).json();
     assert.deepEqual(contentReadback.responses, (await notes.readNote("fixture", true))?.responses);
     assert.equal(contentReadback.last_accessed_at, firstAccess);
     assert.equal((await notes.readNote("fixture", true))?.comments.length, 0);

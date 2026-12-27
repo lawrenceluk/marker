@@ -1,5 +1,7 @@
 # Creator folders and tags
 
+[Owner sign-in](access.md) is required to list or open a folder. An agent can manage metadata on a known note with X-Marker-Agent and meta scope. Include content scope to publish. Creator credentials remain a separate proof and grant no access on their own.
+
 A note key opens one note. A **creator id** groups many notes into a private
 folder that a person can browse at `/c`, filtered by tags. It is meant for an
 agent that writes lots of notes for one person: the agent keeps one creator id
@@ -8,9 +10,7 @@ person a single folder link instead of a pile of note links.
 
 ## The creator id is a secret
 
-- Whoever holds a creator id can attach notes to that creator, list the
-  creator's folder, and **open every note in it from a browser**. Treat it
-  like a password, the same way you treat a note key.
+- A creator ID is an additional credential. Keep it private even when you share a note from the folder.
 - Ids are 22–128 characters of `A-Z a-z 0-9 _ - ~`. Use a long random value
   (`openssl rand -base64 32 | tr '+/' '-_' | tr -d '='`), or send
   `"creator_id": true` and let Marker generate one. A generated id is returned
@@ -59,11 +59,9 @@ Responses include `has_creator` and the normalized `tags`. They include
 
 ### Who may change what
 
-The note key is still the key to the note's content. Changing a creator's
-folder also needs that creator's id:
+In addition to the note key and authorization, folder changes require creator proof.
 
-- **Attaching** a note that has no creator needs only the note key and the
-  new `creator_id`.
+- **Attaching** a note that has no creator needs the new creator ID.
 - **Moving** a note from creator X to creator Y needs `creator_id: Y` plus X's
   id as `previous_creator_id`. Otherwise anyone holding a note key could pull
   notes out of someone else's folder. A wrong or missing id returns 403.
@@ -72,7 +70,7 @@ folder also needs that creator's id:
   `Authorization: Bearer <creator_id>`.
 - **Editing tags** needs the id of the creator the note ends up with. Pass it
   as `creator_id`, `previous_creator_id`, or `Authorization: Bearer`.
-- Plain content writes (`content`, `mode`, `if_rev`, `ttl`) need nothing new.
+- Plain content writes require owner sign-in or content scope. Setting TTL also needs expiry scope.
   They also bump the note to the top of its folder and refresh its title.
 
 Moving a note keeps its tags. Removing the creator clears them.
@@ -94,7 +92,7 @@ the needed creator id, and 400 for invalid input or an empty request.
 
 ## Read a note's creator
 
-`GET /api/content` also returns:
+`GET /api/content` with owner authentication or meta scope also returns the following fields.
 
 - `has_creator` (boolean)
 - `creator_name` (string or null)
@@ -134,9 +132,9 @@ Authorization: Bearer <creator id>
   is listed.
 - Repeated wrong-id lookups from one client are rate limited (429).
 
-## Hand the folder to a person
+## Open a folder as the owner
 
-Give the person this link:
+Only give the owner a folder link. For other readers, share one note instead.
 
 ```
 https://marker.luk.xyz/c?token=<creator id>
@@ -154,7 +152,7 @@ or removes it from the filter (selected tags AND together). Double-tapping,
 double-clicking or long-pressing a chip shows only that tag. Quick taps are
 combined into one listing request.
 Opening a row opens the note at `/n` in a normal one-off browser session.
-Inside a note, the creator name and tag pills appear under the toolbar. When the browser holds the matching active or remembered folder credential, the name opens that folder and each tag opens it with only that tag selected (`/c?tag=…`, preserved across reloads). A remembered folder opens through its existing opaque `/c/folder/<ref>` handle, keeping the creator id out of the page and URL. Viewers with only the note key see plain text. **More → Edit tags** remains available only when the active folder cookie matches the note’s creator. **⋯ → Forget this folder** on `/c` removes the cookie and drops the folder from the home page list.
+Inside a note, the creator name and tag pills appear under the toolbar. When the browser holds the matching active or remembered folder credential, the name opens that folder and each tag opens it with only that tag selected (`/c?tag=…`, preserved across reloads). A remembered folder opens through its existing opaque `/c/folder/<ref>` handle, keeping the creator id out of the page and URL. Viewers with only the note key do not receive folder metadata. **More → Edit tags** remains available only when the active folder cookie matches the note’s creator. **⋯ → Forget this folder** on `/c` removes the cookie and drops the folder from the home page list.
 
 ## Folders on the home page
 
@@ -227,17 +225,15 @@ check, on top of the `/c` page itself.
 
 ## What's new
 
-A note is new when it changed since a person last saw it. There are no accounts, so "a person"
-is whoever uses a browser: any device that opens the note marks it seen.
+A note is new when it changed since the signed-in owner last saw it. Reading a shared link as a guest does not clear this flag.
 
 - Each note stores `seen_rev` and `seen_at`. A note is unseen when `rev > seen_rev`.
-- A browser view marks the note seen after the page loads and only while the tab is visible,
+- An owner browser view marks the note seen after the page loads and only while the tab is visible,
   naming the revision it rendered (link unfurlers that fetch HTML never count). Refreshing
   through `GET /api/content` with the session cookie also marks it seen.
-- Writes, comments and reaction drafts made in the browser (session cookie) stay seen. The same
-  writes with an explicit key are an agent's: they leave the note unseen. The first agent write
+- Owner writes, comments and reaction drafts stay seen. Agent writes leave the note unseen. The first agent write
   to a note no one has seen marks the revision before it as seen, so that change shows.
-- Agent reads never mark a note seen. Any client may: `PATCH /api/meta` with
+- Agent reads never mark a note seen. A client with meta scope can use `PATCH /api/meta` with
   `{ "key", "seen": true, "rev"? }`. A mark never moves past the current revision or back
   from an earlier one.
 - Notes that predate tracking have `seen_rev: null` and are never new until something changes.
@@ -248,4 +244,4 @@ The folder page marks new notes with an accent dot; Home shows "N new" on each r
 
 ## Note-header navigation
 
-A note's folder name and tags always link to `/c/folder/<ref>` (tags add `?tag=…`). The opaque, HMAC-derived ref is a destination, not a credential: it exposes neither the raw creator id nor the stored creator hash. The route activates a matching remembered or active folder. Otherwise `/c?folder=<ref>` asks for the creator id, even if a different folder is active. The form checks that the supplied id matches the requested ref before opening it and preserves the tag through errors and successful submission. Opening the folder once remembers access in that browser; a note key alone still grants no listing or tag-edit access. Existing `byline-folder` and `tag tag-small` styles apply unchanged.
+For the owner, a note's folder name and tags link to `/c/folder/<ref>` (tags add `?tag=…`). The opaque, HMAC-derived ref is a destination, not a credential: it exposes neither the raw creator id nor the stored creator hash. The route activates a matching remembered or active folder. Otherwise `/c?folder=<ref>` asks for the creator id, even if a different folder is active. The form checks that the supplied id matches the requested ref before opening it and preserves the tag through errors and successful submission. Opening the folder once remembers access in that browser; a note key alone still grants no listing or tag-edit access. Existing `byline-folder` and `tag tag-small` styles apply unchanged.

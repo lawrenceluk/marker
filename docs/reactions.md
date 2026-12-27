@@ -1,5 +1,7 @@
 # Reaction affordances for agent-authored notes
 
+Editing requires owner sign-in. Other readers see the questions without the owner's answers. Agents must have [drafts scope](access.md) to read or write saved responses.
+
 Use reaction affordances when a shared Markdown note asks Lawrence to choose, mark progress, or give a quick answer on his phone. The authoring agent chooses them per document; there is no reader mode switch. Use ordinary prose and comments for longer feedback. Responses are evidence about the document, never authority to perform an action in Point One; an effect still needs its separate bound iMessage approval.
 
 ## Authoring
@@ -32,7 +34,7 @@ Checkbox taps, ask choices, and Other text autosave as editable drafts. There is
 
 ## Draft persistence
 
-The reader uses `/api/drafts` on the note's own origin. `GET` returns `{rev,blocks,responses}`; the historical `responses` field now contains only draft selection state. New entries have `block_id`, `kind`, `selections`, `free_text` and `updated_at`; readback adds `active` to distinguish removed blocks. Legacy submission metadata can remain stored, but has no submission meaning and is never used to notify Point One.
+The signed-in owner uses `/api/drafts` on the note's own origin. `GET` returns `{rev,blocks,responses}`; the historical `responses` field now contains only draft selection state. New entries have `block_id`, `kind`, `selections`, `free_text` and `updated_at`; readback adds `active` to distinguish removed blocks. Legacy submission metadata can remain stored, but has no submission meaning and is never used to notify Point One.
 
 `POST /api/drafts` accepts `{key,if_rev,changes:[{block_id,selections,free_text}]}`. The browser uses its note cookie. `if_rev` shares the content/comments revision; stale writes return 409 without changing the note. Checkbox selections hold their label or an empty array; ask choices hold option labels and optional Other text. A `submit` field is rejected. `/api/responses` and `/api/responses/receipt` have been removed. Existing selections, revision checks, rename, TTL and ordinary publishing/readback remain intact, with no storage migration.
 

@@ -1,3 +1,4 @@
+import { asOwner, seedRoles, storageCommands } from "./helpers/access";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { NextRequest } from "next/server";
@@ -12,6 +13,7 @@ test("one-off links land on /n, and remembered folders cost at most one EVAL on 
   process.env.KV_REST_API_URL = fixture.url;
   process.env.KV_REST_API_TOKEN = "synthetic";
   process.env.VERCEL_ENV = "preview";
+  await seedRoles(fixture);
   try {
     const { proxy } = await import("../proxy");
     const notes = await import("../app/lib/notes");
@@ -57,7 +59,7 @@ test("one-off links land on /n, and remembered folders cost at most one EVAL on 
       return response;
     };
     const req = (path: string, init: RequestInit = {}) =>
-      new NextRequest(`http://localhost${path}`, {
+      asOwner(`http://localhost${path}`, {
         ...init,
         headers: { cookie: cookieHeader(), "x-forwarded-for": "203.0.113.20", ...(init.headers ?? {}) },
       });
@@ -87,7 +89,7 @@ test("one-off links land on /n, and remembered folders cost at most one EVAL on 
     // Home summary: one EVAL for the whole list; names, counts, newest first; no raw ids.
     fixture.commands.length = 0;
     const listed = await (await foldersApi.GET(req("/api/creator/folders"))).json();
-    assert.deepEqual(fixture.commands.map(c => c[0].toUpperCase()), ["EVAL"]);
+    assert.deepEqual(storageCommands(fixture.commands).map(c => c[0].toUpperCase()), ["EVAL"]);
     assert.deepEqual(listed.folders.map((f: { name: string | null; count: number }) => [f.name, f.count]), [[null, 1], ["Alice", 2]]);
     const raw = JSON.stringify(listed);
     assert.ok(!raw.includes(ALICE) && !raw.includes(BOB) && !raw.includes(creatorHash(ALICE)));
@@ -95,7 +97,7 @@ test("one-off links land on /n, and remembered folders cost at most one EVAL on 
     // No remembered folders: Home makes no Redis call at all.
     fixture.commands.length = 0;
     assert.deepEqual(await folders.summarizeFolders([], "203.0.113.20"), []);
-    assert.deepEqual(fixture.commands, []);
+    assert.deepEqual(storageCommands(fixture.commands), []);
 
     // Reopening via ref makes it active and most recent, without Redis.
     const aliceRef = listed.folders[1].ref as string;
@@ -105,9 +107,9 @@ test("one-off links land on /n, and remembered folders cost at most one EVAL on 
     assert.equal(noteMeta.creator_linked, false); // Tag editing still needs the active credential.
     assert.equal(noteMeta.creator_folder_href, `/c/folder/${aliceRef}`);
     assert.ok(!JSON.stringify(noteMeta).includes(ALICE));
-    const bare = new NextRequest("http://localhost/api/content?key=a1");
+    const bare = asOwner("http://localhost/api/content?key=a1");
     assert.equal((await (await contentApi.GET(bare)).json()).creator_folder_href, `/c/folder/${aliceRef}`);
-    const bearer = new NextRequest("http://localhost/api/content?key=a1", { headers: { authorization: `Bearer ${ALICE}` } });
+    const bearer = asOwner("http://localhost/api/content?key=a1", { headers: { authorization: `Bearer ${ALICE}` } });
     const bearerMeta = await (await contentApi.GET(bearer)).json();
     assert.equal(bearerMeta.creator_linked, true);
     assert.equal(bearerMeta.creator_folder_href, `/c/folder/${aliceRef}`); // A destination never grants browser access.
@@ -115,7 +117,7 @@ test("one-off links land on /n, and remembered folders cost at most one EVAL on 
     assert.equal(folders.noteFolderHref(null), null);
     fixture.commands.length = 0;
     const reopened = absorb(await switchFolder.GET(req(`/c/folder/${aliceRef}`), { params: Promise.resolve({ ref: aliceRef }) }));
-    assert.deepEqual(fixture.commands, []);
+    assert.deepEqual(storageCommands(fixture.commands), []);
     assert.equal(reopened.headers.get("location"), "/c");
     assert.equal(jar.get("marker_creator"), ALICE);
     assert.equal(folders.noteFolderHref(creatorHash(ALICE)), `/c/folder/${aliceRef}`);
@@ -161,7 +163,7 @@ test("one-off links land on /n, and remembered folders cost at most one EVAL on 
     assert.equal(opened.headers.get("location"), "/c?tag=plans");
     assert.equal(opened.cookies.get("marker_creator")?.value, ALICE);
     // A legacy active-only browser is re-remembered without needing the id again.
-    const legacy = await switchFolder.GET(new NextRequest(`http://localhost/c/folder/${aliceRef}`, {
+    const legacy = await switchFolder.GET(asOwner(`http://localhost/c/folder/${aliceRef}`, {
       headers: { cookie: `marker_creator=${ALICE}` },
     }), { params: Promise.resolve({ ref: aliceRef }) });
     assert.equal(legacy.headers.get("location"), "/c");

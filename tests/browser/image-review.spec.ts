@@ -1,3 +1,4 @@
+import { agentValue } from "../helpers/access";
 import { randomUUID } from "node:crypto";
 import { devices, expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 
@@ -78,6 +79,7 @@ async function seedNote(request: APIRequestContext, key: string) {
   await expect(write).toBeOK();
   const { rev } = await write.json();
   const comment = await request.post("/api/comments", {
+    headers: { "x-marker-agent": agentValue },
     data: {
       key,
       if_rev: rev,
@@ -357,6 +359,7 @@ test("original preview wireframe uses the local bundle and keeps URL-keyed marks
   const strokeId = randomUUID();
   const pinId = randomUUID();
   const saved = await request.post("/api/comments", {
+    headers: { "x-marker-agent": agentValue },
     data: {
       key,
       if_rev: before.rev,

@@ -1,6 +1,7 @@
+import { asOwner, ownerValue, seedRoles } from "./helpers/access";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { NextRequest } from "next/server";
+import { sessionKey } from "../app/lib/ownerKeys";
 import { startRedisRest } from "./helpers/redis-rest";
 import { startTranscriberMock } from "./helpers/transcriber-mock";
 import { encodeWav } from "../app/lib/wav";
@@ -16,6 +17,7 @@ test("transcription: note authorization, bounds, provider failures, rate limit, 
   const logged: unknown[][] = [];
   const consoleError = console.error;
   console.error = (...args) => { logged.push(args); };
+  await seedRoles(fixture);
   try {
     const notes = await import("../app/lib/notes");
     const { POST } = await import("../app/api/transcribe/route");
@@ -24,7 +26,7 @@ test("transcription: note authorization, bounds, provider failures, rate limit, 
     const next = (replies: unknown[]) => fetch(`${provider.url}/next`, { method: "POST", body: JSON.stringify(replies) });
     const calls = async () => (await fetch(`${provider.url}/calls`)).json();
     const post = (options: { key?: string; body?: BodyInit; headers?: Record<string, string>; ip?: string } = {}) =>
-      POST(new NextRequest(`http://localhost/api/transcribe${options.key === undefined ? "?key=fixture" : options.key && `?key=${options.key}`}`, {
+      POST(asOwner(`http://localhost/api/transcribe${options.key === undefined ? "?key=fixture" : options.key && `?key=${options.key}`}`, {
         method: "POST",
         headers: {
           "Content-Type": "audio/wav",
@@ -64,7 +66,7 @@ test("transcription: note authorization, bounds, provider failures, rate limit, 
     assert.equal(note!.rev, 1, "transcribing changes nothing on the note");
     assert.ok(!JSON.stringify(await fixture.client.hGetAll((await fixture.client.keys("*note:fixture"))[0])).includes("RIFF"));
     const stored = await fixture.client.keys("*");
-    assert.deepEqual(stored.filter((key: string) => !/note:|trl:/.test(key)), []);
+    assert.deepEqual(stored.filter((key: string) => !/note:|trl:/.test(key) && key !== sessionKey(ownerValue)), []);
 
     await next([]);
     const limited = [];

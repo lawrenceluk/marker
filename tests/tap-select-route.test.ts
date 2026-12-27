@@ -1,7 +1,22 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
-import { POST } from "../app/api/tap-select/route";
+import { after, before, test } from "node:test";
+import { asOwner, seedRoles } from "./helpers/access";
+import { startRedisRest } from "./helpers/redis-rest";
 import { tapCandidates } from "../app/lib/tap-select";
+
+let fixture: Awaited<ReturnType<typeof startRedisRest>>;
+let POST: typeof import("../app/api/tap-select/route").POST;
+before(async () => {
+  fixture = await startRedisRest();
+  process.env.KV_REST_API_URL = fixture.url;
+  process.env.KV_REST_API_TOKEN = "synthetic";
+  for (const env of ["preview", "production"]) {
+    process.env.VERCEL_ENV = env;
+    await seedRoles(fixture);
+  }
+  ({ POST } = await import("../app/api/tap-select/route"));
+});
+after(async () => { await fixture.close(); });
 
 const sample = {
   context: "One brief sentence. A focused clause, then another idea.",
@@ -13,7 +28,7 @@ const sample = {
   ],
 } as const;
 function post(body: unknown = sample) {
-  return POST(new Request("http://localhost/api/tap-select", { method: "POST", body: JSON.stringify(body) }));
+  return POST(asOwner("http://localhost/api/tap-select", { method: "POST", body: JSON.stringify(body) }));
 }
 
 test("Choice ranking uses the same bounded request in Preview and Production", async () => {
@@ -24,6 +39,7 @@ test("Choice ranking uses the same bounded request in Preview and Production", a
     process.env.VERCEL_ENV = "preview";
     process.env.TYPESAFE_API_KEY = "synthetic-test-only";
     global.fetch = (async (_url, init) => {
+      if (String(_url).startsWith(fixture.url)) return oldFetch(_url, init);
       calls++;
       const payload = JSON.parse(String(init?.body));
       assert.equal(payload.model, "jev-1.13.0");
@@ -67,7 +83,7 @@ test("the route rejects broader note context and candidate batches before egress
   try {
     process.env.VERCEL_ENV = "production";
     process.env.TYPESAFE_API_KEY = "synthetic-test-only";
-    global.fetch = (async () => { calls++; throw new Error("Unexpected egress"); }) as typeof fetch;
+    global.fetch = (async (_url, init) => { if (String(_url).startsWith(fixture.url)) return oldFetch(_url, init); calls++; throw new Error("Unexpected egress"); }) as typeof fetch;
     assert.equal((await post({ ...sample, context: "x".repeat(2201) })).status, 400);
     assert.equal((await post({ ...sample, candidates: Array(16).fill(sample.candidates[0]) })).status, 400);
     assert.equal((await post({ ...sample, candidates: [{ ...sample.candidates[0], text: "x".repeat(701) }] })).status, 400);
@@ -89,7 +105,7 @@ test("missing key and timeout fall back to a clause", async () => {
     assert.deepEqual(result.emojis, ["👍", "❤️", "👀"]);
     assert.equal(result.suggested, false);
     process.env.TYPESAFE_API_KEY = "synthetic-test-only";
-    global.fetch = (async (_url, init) => new Promise((_resolve, reject) => {
+    global.fetch = (async (_url, init) => String(_url).startsWith(fixture.url) ? oldFetch(_url, init) : new Promise((_resolve, reject) => {
       init?.signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")));
     })) as typeof fetch;
     result = await (await post()).json();
@@ -115,6 +131,7 @@ test("a modest broad Jev lead is focused, while a decisive larger-context answer
     process.env.VERCEL_ENV = "preview";
     process.env.TYPESAFE_API_KEY = "synthetic-test-only";
     global.fetch = (async (_url, init) => {
+      if (String(_url).startsWith(fixture.url)) return oldFetch(_url, init);
       const payload = JSON.parse(String(init?.body));
       assert.match(payload.questions.span.instructions, /surrounding paragraph/u);
       const criteria = payload.questions.span.criteria as Record<string, { quote: string }>;

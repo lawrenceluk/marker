@@ -1,3 +1,4 @@
+import { asOwner, seedRoles } from "./helpers/access";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { NextRequest } from "next/server";
@@ -65,6 +66,7 @@ test("browser API routes reject missing or mismatched bindings", async () => {
   const fixture = await startRedisRest();
   process.env.KV_REST_API_URL = fixture.url;
   process.env.KV_REST_API_TOKEN = "synthetic";
+  await seedRoles(fixture);
   try {
     const content = await import("../app/api/content/route");
     const revision = await import("../app/api/revision/route");
@@ -116,7 +118,7 @@ test("browser API routes reject missing or mismatched bindings", async () => {
     assert.equal(revOk.status, 200);
 
     const seen = await meta.PATCH(
-      new NextRequest("http://localhost/api/meta", {
+      asOwner("http://localhost/api/meta", {
         method: "PATCH",
         headers: { "content-type": "application/json", ...session.headers },
         body: JSON.stringify({ seen: true, rev: 0 }),
@@ -129,7 +131,7 @@ test("browser API routes reject missing or mismatched bindings", async () => {
     const note = await notes.readNote("bind-a");
     const blockId = reactionBlocks(note!.content)[0]!.id;
     const queryKey = await drafts.POST(
-      new NextRequest("http://localhost/api/drafts?key=bind-a", {
+      asOwner("http://localhost/api/drafts?key=bind-a", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({

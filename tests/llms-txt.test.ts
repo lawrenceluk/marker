@@ -27,3 +27,11 @@ test("Agent prompt states the server's 10-embed limit", async () => {
   assert.match(MARKER_AGENT_PROMPT, /embed up to 10 self-contained HTML files/);
   assert.doesNotMatch(MARKER_AGENT_PROMPT, /embed one self-contained HTML file/);
 });
+
+test("the copied agent brief separates link reads from publishing credentials", () => {
+  assert.match(HOME_AGENT_PROMPT, /X-Marker-Agent/);
+  assert.match(HOME_AGENT_PROMPT, /A link never gives permission to write/);
+  assert.match(HOME_AGENT_PROMPT, /Authorization: Bearer creator proof separate/);
+  assert.match(HOME_AGENT_PROMPT, /Replacement content requires content scope/);
+  assert.doesNotMatch(HOME_AGENT_PROMPT, /key is the only authentication|anyone holding the key can read and overwrite/i);
+});

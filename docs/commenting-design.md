@@ -1,5 +1,7 @@
 # Commenting prototype
 
+Historical design. The [access matrix](access.md) supersedes the original access and label rules below. Reading published feedback needs a link. Writing requires owner sign-in or a scoped agent token.
+
 Recommendation: add quote-anchored threads to the existing reader, with a phone-sized sheet and a revision-checked API. Keep the raw Markdown editor. This is a prototype for review, not a production rollout.
 
 ## Anchors and editing

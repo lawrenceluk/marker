@@ -1,18 +1,15 @@
+import { asAgent, asOwner, seedRoles } from "./helpers/access";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { NextRequest } from "next/server";
 import { startRedisRest } from "./helpers/redis-rest";
 
-/**
- * "What's new": a note is new when it changed since a person last saw it. A browser (session
- * cookie, no explicit key) is a person; an explicit key is an agent. Any client may mark a
- * note seen explicitly. Notes that predate tracking never read as new.
- */
+/** Actor identity comes from an owner session or an agent token, independently of the note key. */
 test("agent changes make notes new; a person's read, write or explicit mark makes them seen", async () => {
   const fixture = await startRedisRest();
   process.env.KV_REST_API_URL = fixture.url;
   process.env.KV_REST_API_TOKEN = "synthetic";
   process.env.VERCEL_ENV = "preview";
+  await seedRoles(fixture);
   try {
     const notes = await import("../app/lib/notes");
     const creators = await import("../app/lib/creators");
@@ -24,9 +21,9 @@ test("agent changes make notes new; a person's read, write or explicit mark make
     const { browserNoteSession } = await import("./helpers/noteSession");
     const browser = (key: string) => browserNoteSession(key).headers;
     const post = (url: string, body: unknown, headers: Record<string, string> = {}) =>
-      new NextRequest(`http://localhost${url}`, { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json", ...headers } });
-    const agentGet = async (key: string) => (await contentApi.GET(new NextRequest(`http://localhost/api/content?key=${key}`))).json();
-    const browserGet = async (key: string) => (await contentApi.GET(new NextRequest("http://localhost/api/content", { headers: browser(key) }))).json();
+      (headers.cookie ? asOwner : asAgent)(`http://localhost${url}`, { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json", ...headers } });
+    const agentGet = async (key: string) => (await contentApi.GET(asAgent(`http://localhost/api/content?key=${key}`))).json();
+    const browserGet = async (key: string) => (await contentApi.GET(asOwner("http://localhost/api/content", { headers: browser(key) }))).json();
     const unseen = async (key: string) => (await agentGet(key)).unseen as boolean;
 
     // An agent creates a note in a folder: it is new, in the note, the listing and the folder count.
@@ -79,20 +76,20 @@ test("agent changes make notes new; a person's read, write or explicit mark make
     // Any client may mark it seen explicitly (there are no accounts).
     await contentApi.POST(post("/api/content", { key: "s1", content: "- step three", mode: "append" }));
     assert.equal(await unseen("s1"), true);
-    const marked = await metaApi.PATCH(new NextRequest("http://localhost/api/meta", { method: "PATCH", body: JSON.stringify({ key: "s1", seen: true }) }));
+    const marked = await metaApi.PATCH(asOwner("http://localhost/api/meta", { method: "PATCH", body: JSON.stringify({ key: "s1", seen: true }) }));
     assert.equal(marked.status, 200);
     const markedBody = await marked.json();
     assert.equal(markedBody.seen_rev, (await agentGet("s1")).rev);
     assert.equal(await unseen("s1"), false);
     assert.equal(await folderNew(), 0);
-    const bad = await metaApi.PATCH(new NextRequest("http://localhost/api/meta", { method: "PATCH", body: JSON.stringify({ key: "s1", seen: false }) }));
+    const bad = await metaApi.PATCH(asOwner("http://localhost/api/meta", { method: "PATCH", body: JSON.stringify({ key: "s1", seen: false }) }));
     assert.equal(bad.status, 400);
-    const missing = await metaApi.PATCH(new NextRequest("http://localhost/api/meta", { method: "PATCH", body: JSON.stringify({ key: "nope", seen: true }) }));
+    const missing = await metaApi.PATCH(asOwner("http://localhost/api/meta", { method: "PATCH", body: JSON.stringify({ key: "nope", seen: true }) }));
     assert.equal(missing.status, 404);
 
     // A mark names the revision a person saw: a change after it stays new, and a mark never
     // moves backwards or past the current revision.
-    const patch = (body: unknown) => metaApi.PATCH(new NextRequest("http://localhost/api/meta", { method: "PATCH", body: JSON.stringify(body) }));
+    const patch = (body: unknown) => metaApi.PATCH(asOwner("http://localhost/api/meta", { method: "PATCH", body: JSON.stringify(body) }));
     const seenAt = (await agentGet("s1")).rev as number;
     await contentApi.POST(post("/api/content", { key: "s1", content: "- landed between render and mark", mode: "append" }));
     assert.equal((await (await patch({ key: "s1", seen: true, rev: seenAt })).json()).seen_rev, seenAt);
@@ -122,7 +119,7 @@ test("agent changes make notes new; a person's read, write or explicit mark make
     // The folder's new set forgets notes that left the folder.
     await contentApi.POST(post("/api/content", { key: "s4", content: "# Leaving", creator_id: creatorId }));
     assert.equal(await folderNew(), 1);
-    await metaApi.PATCH(new NextRequest("http://localhost/api/meta", { method: "PATCH", body: JSON.stringify({ key: "s4", creator_id: null }), headers: { authorization: `Bearer ${creatorId}` } }));
+    await metaApi.PATCH(asOwner("http://localhost/api/meta", { method: "PATCH", body: JSON.stringify({ key: "s4", creator_id: null }), headers: { authorization: `Bearer ${creatorId}` } }));
     assert.equal(await folderNew(), 0);
 
     // Renaming a new note keeps it in the folder's new set under the new key.
@@ -131,7 +128,7 @@ test("agent changes make notes new; a person's read, write or explicit mark make
     await contentApi.POST(post("/api/content", { key: "s5", content: "# Rename me", creator_id: creatorId }));
     assert.equal(await unseen("s5"), true);
     assert.deepEqual(await fixture.client.sMembers(newSet(creators.creatorHash(creatorId))), ["s5"]);
-    await contentApi.PATCH(new NextRequest("http://localhost/api/content", { method: "PATCH", body: JSON.stringify({ key: "s5", new_key: "s5-renamed" }), headers: { "content-type": "application/json" } }));
+    await contentApi.PATCH(asOwner("http://localhost/api/content", { method: "PATCH", body: JSON.stringify({ key: "s5", new_key: "s5-renamed" }), headers: { "content-type": "application/json" } }));
     assert.deepEqual(await fixture.client.sMembers(newSet(creators.creatorHash(creatorId))), ["s5-renamed"]);
     assert.equal(await unseen("s5-renamed"), true);
     assert.equal(await folderNew(), 1);
@@ -139,7 +136,7 @@ test("agent changes make notes new; a person's read, write or explicit mark make
     // Marking seen when already fully seen does not rewrite seen_at.
     await browserGet("s5-renamed");
     const stamped = (await agentGet("s5-renamed")).seen_at as number;
-    await metaApi.PATCH(new NextRequest("http://localhost/api/meta", { method: "PATCH", body: JSON.stringify({ key: "s5-renamed", seen: true, rev: (await agentGet("s5-renamed")).rev }) }));
+    await metaApi.PATCH(asOwner("http://localhost/api/meta", { method: "PATCH", body: JSON.stringify({ key: "s5-renamed", seen: true, rev: (await agentGet("s5-renamed")).rev }) }));
     assert.equal((await agentGet("s5-renamed")).seen_at, stamped);
   } finally {
     await fixture.close();

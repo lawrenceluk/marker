@@ -1,5 +1,7 @@
 # Proposed Marker skill addition (not installed)
 
+Historical proposal. Follow the current [access matrix](access.md) and [agent brief](../app/lib/agentPrompt.ts) for authentication. Link holders may read published feedback. Writing requires owner sign-in or appropriate agent scopes.
+
 The comment API is deployed; this file remains a proposed installed-skill update for root to apply separately. Extend the skill trigger to include checking or handling comments on an existing Marker, and add this section under “Existing markers and advanced operations”. Keep publishing behavior unchanged.
 
 ## Check comments

@@ -1,3 +1,4 @@
+import { ownerState, browserOrigin } from "./tests/helpers/browser-access";
 import { defineConfig, devices } from "@playwright/test";
 export default defineConfig({
   testDir: "./tests/browser",
@@ -5,7 +6,9 @@ export default defineConfig({
   workers: 1,
   timeout: 60_000,
   use: {
-    baseURL: "https://127.0.0.1:17382",
+    baseURL: browserOrigin,
+    storageState: ownerState,
+    extraHTTPHeaders: { origin: browserOrigin },
     trace: "retain-on-failure",
     ignoreHTTPSErrors: true,
   },

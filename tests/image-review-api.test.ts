@@ -1,6 +1,6 @@
+import { asOwner, seedRoles } from "./helpers/access";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { NextRequest } from "next/server";
 import { startRedisRest } from "./helpers/redis-rest";
 
 test("image review commits in the note revision, keeps ordinary threads, and follows the note lifecycle", async () => {
@@ -8,16 +8,17 @@ test("image review commits in the note revision, keeps ordinary threads, and fol
   process.env.KV_REST_API_URL = fixture.url;
   process.env.KV_REST_API_TOKEN = "synthetic";
   process.env.VERCEL_ENV = "preview";
+  await seedRoles(fixture);
   try {
     const { GET, POST } = await import("../app/api/comments/route");
     const notes = await import("../app/lib/notes");
     const { browserNoteSession } = await import("./helpers/noteSession");
     const browser = browserNoteSession("review");
-    const post = (body: Record<string, unknown>, headers = browser.headers) => POST(new NextRequest(
+    const post = (body: Record<string, unknown>, headers = browser.headers) => POST(asOwner(
       "http://localhost/api/comments",
       { method: "POST", headers, body: JSON.stringify(body) },
     ));
-    const get = async (key = "review", status = "all") => (await GET(new NextRequest(
+    const get = async (key = "review", status = "all") => (await GET(asOwner(
       `http://localhost/api/comments?key=${key}&status=${status}`,
     ))).json();
 

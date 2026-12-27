@@ -1,10 +1,11 @@
+import { ownerState, browserOrigin } from "../helpers/browser-access";
 import { randomUUID } from "node:crypto";
 import { request as httpsRequest } from "node:https";
 import { expect, test, request as playwrightRequest } from "@playwright/test";
 
 test("Home and private variants stay isolated across requests", async ({ baseURL }) => {
-  const anonymous = await playwrightRequest.newContext({ baseURL, ignoreHTTPSErrors: true });
-  const privateBrowser = await playwrightRequest.newContext({ baseURL, ignoreHTTPSErrors: true });
+  const anonymous = await playwrightRequest.newContext({ baseURL, ignoreHTTPSErrors: true, storageState: { cookies: [], origins: [] } });
+  const privateBrowser = await playwrightRequest.newContext({ baseURL, ignoreHTTPSErrors: true, storageState: ownerState, extraHTTPHeaders: { origin: browserOrigin } });
   const keys = [randomUUID(), randomUUID()];
   const bodies = ["First synthetic cache sentinel", "Second synthetic cache sentinel"];
 
@@ -14,7 +15,7 @@ test("Home and private variants stay isolated across requests", async ({ baseURL
     expect(response.headers()["cache-control"]).toContain("private");
     expect(response.headers()["cache-control"]).toContain("no-store");
     const body = await response.text();
-    expect(body).toContain("A private markdown pastebin");
+    expect(body).toContain("Markdown notes you can share with a link");
     for (const marker of bodies) expect(body).not.toContain(marker);
   }
 

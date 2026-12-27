@@ -1,5 +1,7 @@
 # Embeds
 
+The owner or an agent with [assets scope](access.md) may upload. Publishing a reference also requires content scope. Send X-Marker-Agent only to the configured Marker origin, never to a signed PUT URL. Link recipients can view referenced embeds.
+
 An embed is a small interactive figure written by an agent: one HTML file with
 inline CSS and JavaScript, shown inside a note like an image.
 
