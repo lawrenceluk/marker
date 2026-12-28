@@ -114,6 +114,9 @@ export function computeRestoreDelta(currentTop: number, targetTop: number): numb
  * Returns a cleanup function for React `useEffect`.
  */
 export function installReadingAnchor(root: Element): () => void {
+  const win = window as unknown as { __markerWebReadingAnchor?: boolean };
+  win.__markerWebReadingAnchor = true;
+
   let anchor: ReadingAnchor | null = null;
   let lastWidth = Math.round(root.getBoundingClientRect().width);
   let restoring = false;
@@ -121,7 +124,13 @@ export function installReadingAnchor(root: Element): () => void {
   let settleTimer: ReturnType<typeof setTimeout> | null = null;
 
   function onScroll() {
-    if (restoring) return;
+    if (
+      restoring ||
+      restoreRaf !== null ||
+      Math.abs(Math.round(root.getBoundingClientRect().width) - lastWidth) >= 2
+    ) {
+      return;
+    }
     anchor = captureReadingAnchor(root);
   }
 
@@ -165,6 +174,7 @@ export function installReadingAnchor(root: Element): () => void {
   window.addEventListener("resize", checkWidthChange, { passive: true });
 
   return () => {
+    win.__markerWebReadingAnchor = false;
     ro?.disconnect();
     window.removeEventListener("scroll", onScroll);
     window.removeEventListener("resize", checkWidthChange);
