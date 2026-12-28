@@ -249,7 +249,7 @@ test("creator index: create, retag, move, rename, delete, expiry, cap, gate and 
     assert.deepEqual(byCreated.body.notes.map((n: { title: string }) => n.title), ["Beta", "Alpha", "Renamed plan"]);
     assert.equal((await list("?tag=Not%20valid")).status, 400);
     assert.equal((await list("?sort=random")).status, 400);
-    assert.equal((await list("", {})).status, 404);
+    assert.equal((await list("", {})).status, 200);
     assert.equal((await list("", { authorization: "Bearer not-a-real-creator-id-000" })).status, 404);
 
     for (let i = 0; i < 52; i++) await fixture.client.zAdd(zset(A), { score: 1 + i, value: `ghost-${i}` });
@@ -339,6 +339,18 @@ test("creator index: create, retag, move, rename, delete, expiry, cap, gate and 
     const badSession = await sessionApi.POST(send("POST", "/api/creator/session", { creator_id: "unknown-creator-id-zzzzzz" }));
     assert.equal(badSession.status, 404);
     assert.equal(badSession.cookies.get("marker_creator"), undefined);
+
+    // Owner session without a creator cookie or Bearer header resolves the default folder server-side.
+    const ownerDefault = await list("", {});
+    assert.equal(ownerDefault.status, 200);
+    assert.ok(ownerDefault.body.notes.length > 0);
+    assert.ok(!JSON.stringify(ownerDefault.body).includes(ALICE));
+    const ownerOpen = await openRoute.GET(
+      asOwner(new NextRequest(`http://localhost/c/open/${ownerDefault.body.notes[0].ref}`)),
+      { params: Promise.resolve({ ref: ownerDefault.body.notes[0].ref }) },
+    );
+    assert.equal(ownerOpen.status, 303);
+    assert.match(ownerOpen.headers.get("location") ?? "", /^\/n\//);
 
     // Raw ids never reach Redis keys or values.
     for (const key of await fixture.client.keys("*")) {

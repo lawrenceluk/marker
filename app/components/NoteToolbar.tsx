@@ -1,7 +1,19 @@
 "use client";
 
-import type { ReactNode } from "react";
-import { CopyPlus, Ellipsis, Home, KeyRound, Pencil, Search, Share2, Tags } from "lucide-react";
+import { useSyncExternalStore, type ReactNode } from "react";
+import { CopyPlus, Ellipsis, Home, KeyRound, Pencil, Search, Share2, Smartphone, Tags } from "lucide-react";
+import { buildOpenInAppUrl, canShowOpenInApp } from "../lib/openInApp";
+
+const noopSubscribe = () => () => {};
+function getShowOpenInApp(): boolean {
+  if (typeof window === "undefined") return false;
+  const webkit = (window as unknown as { webkit?: { messageHandlers?: { markerBridge?: unknown } } }).webkit;
+  return canShowOpenInApp({
+    userAgent: navigator.userAgent,
+    maxTouchPoints: navigator.maxTouchPoints,
+    inNativeApp: Boolean(webkit?.messageHandlers?.markerBridge),
+  });
+}
 import { CopyButton } from "./CopyButton";
 import { DeleteButton } from "./DeleteButton";
 import { ToolbarButton } from "./ToolbarButton";
@@ -33,6 +45,9 @@ export function NoteToolbar({
   onPersistToggle, persistDisabled = false, onRename, onChangeKey, onDuplicate, duplicateDisabled = false, content = "",
   onEdit, editDisabled = false, onDelete, deleteDisabled = false, onEditTags,
 }: NoteToolbarProps) {
+  const showOpenInApp = useSyncExternalStore(noopSubscribe, getShowOpenInApp, () => false);
+  const openInAppUrl = buildOpenInAppUrl(shareUrl);
+
   return <nav aria-label="Note actions" className="note-toolbar">
     <ToolbarButton label="Home" onClick={onHome} tooltipAlign="start"><Home size={18} /></ToolbarButton>
     <ToolbarMenu label="Share" icon={<Share2 size={18} />}>
@@ -46,6 +61,19 @@ export function NoteToolbar({
     {onEdit && <ToolbarButton label="Edit" onClick={onEdit} disabled={editDisabled}><Pencil size={18} /></ToolbarButton>}
     <PreviewTag />
     <ToolbarMenu label="More" icon={<Ellipsis size={18} />} tooltipAlign="end">
+      {showOpenInApp && openInAppUrl && (
+        <button
+          type="button"
+          className="toolbar-menu-item"
+          onClick={event => {
+            closeMenu(event.currentTarget);
+            // Hand off to the native app; if not installed, stay gracefully on this note.
+            window.location.assign(openInAppUrl);
+          }}
+        >
+          <Smartphone size={18} aria-hidden="true" />Open in app
+        </button>
+      )}
       <button type="button" className="toolbar-menu-item" onClick={event => { closeMenu(event.currentTarget); onChangeKey?.(); }}><Search size={18} aria-hidden="true" />Open another note</button>
       <CopyButton text={content} label="Copy text" icon="with-label" className="toolbar-menu-item" />
       {onDuplicate && <button type="button" className="toolbar-menu-item" disabled={duplicateDisabled} onClick={event => { closeMenu(event.currentTarget); onDuplicate(); }}><CopyPlus size={18} aria-hidden="true" />Duplicate note</button>}
