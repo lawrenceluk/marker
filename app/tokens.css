@@ -1,0 +1,117 @@
+/* AUTO-GENERATED from design/tokens.json (sha256:c73d99971871). Do not edit directly; run `node scripts/generate-tokens.mjs`. */
+
+:root {
+  --background: #faf8f5;
+  --surface: #f3eee4;
+  --foreground: #302925;
+  --muted: #665c55;
+  --anchor-highlight: #f5d9bc;
+  --anchor-rule: #a85e29;
+  /* Dividers and menu borders; derived so it follows both color schemes. */
+  --hairline: color-mix(in srgb, var(--foreground) 18%, transparent); /* rule/hair */
+  --rule-ink: var(--foreground); /* rule/ink: list top rules, popover edges, hover rules */
+  /* Status ink and interaction states stay distinct on either paper. */
+  --danger: #b91c1c;
+  --danger-surface: color-mix(in srgb, var(--danger) 8%, var(--background));
+  --surface-hover: color-mix(in srgb, var(--foreground) 6%, transparent);
+  --code-foreground: var(--foreground);
+  --accent-new: #b04410; /* new or unread only */
+  --accent-soft: color-mix(in srgb, var(--accent-new) 12%, transparent);
+  --slab: #1f2a37; /* slab/bg */
+  --slab-hover: #2e4258;
+  --on-slab: #fbf8f2; /* 13.7:1 on --slab */
+  --on-slab-muted: #c9c2b5; /* 8.2:1 on --slab */
+  --focus-ring: var(--foreground);
+  --scrim: rgb(42 37 32 / 0.24); /* behind bottom sheets */
+  --lightbox: rgb(30 27 24 / 0.94); /* behind the lightbox image */
+
+  /* The same measure and page inset apply to the reader, editor, Home and folders. */
+  --measure: 37.5rem;
+  --page-inset: 1rem;
+  --column-width: min(var(--measure), 100% - 2 * var(--page-inset));
+  --column-center: 50%;
+  --prose-line: 1.625rem; /* One 26px body line sets the rhythm for Markdown blocks. */
+
+  /* Motion (Figma "Foundations / Motion"). */
+  --duration-quick: 150ms;
+  --duration-fast: 250ms;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-bounce: cubic-bezier(0.3, 1.12, 0.6, 1);
+  --scale-press: 0.97;
+  --scale-small: 0.99;
+  --enter-y: 4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --scale-press: 1;
+    --scale-small: 1;
+    --enter-y: 0px;
+  }
+}
+
+/*
+ * Type scale (docs/typography.md). Every font size uses one of these steps;
+ * Tailwind's other text-* steps are removed so off-scale sizes can't creep back.
+ */
+@theme {
+  --text-*: initial;
+  --text-2xs: 0.625rem;
+  --text-2xs--line-height: 0.875rem;
+  --text-xs: 0.75rem;
+  --text-xs--line-height: 1rem;
+  --text-sm: 0.875rem;
+  --text-sm--line-height: 1.25rem;
+  --text-base: 1rem;
+  --text-base--line-height: 1.5rem;
+  --text-lg: 1.25rem;
+  --text-lg--line-height: 1.75rem;
+  --text-xl: 1.5rem;
+  --text-xl--line-height: 2rem;
+  --text-2xl: 2rem;
+  --text-2xl--line-height: 2.5rem;
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-sans-italic: var(--font-geist-italic), var(--font-sans);
+  --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-foreground: var(--foreground);
+  --color-hairline: var(--hairline);
+  --color-muted: var(--muted);
+  --color-danger: var(--danger);
+  --color-danger-surface: var(--danger-surface);
+  --color-rule-ink: var(--rule-ink);
+  --color-accent-new: var(--accent-new);
+  --color-accent-soft: var(--accent-soft);
+  --color-slab: var(--slab);
+  --color-slab-hover: var(--slab-hover);
+  --color-on-slab: var(--on-slab);
+  --color-on-slab-muted: var(--on-slab-muted);
+  --color-focus-ring: var(--focus-ring);
+  --color-scrim: var(--scrim);
+  --color-lightbox: var(--lightbox);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #1e1c1b;
+    --surface: #302821;
+    --foreground: #f1ebe5;
+    --muted: #bdb0a5;
+    --anchor-highlight: #5b412e;
+    --anchor-rule: #e4aa71;
+    /* Red-400: 6.2:1 on the dark paper. */
+    --danger: #f87171;
+    --surface-hover: color-mix(in srgb, var(--foreground) 7%, transparent);
+    --accent-new: #f0894a; /* 6.8:1 */
+    --accent-soft: color-mix(in srgb, var(--accent-new) 16%, transparent);
+    --slab: #2e4258;
+    --slab-hover: #3b5470;
+    --on-slab: #f3eee4; /* 8.9:1 on --slab */
+    --scrim: rgb(0 0 0 / 0.5);
+    --lightbox: rgb(0 0 0 / 0.9);
+  }
+}
