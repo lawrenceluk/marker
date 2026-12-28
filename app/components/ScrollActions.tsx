@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ChevronUp, ChevronDown } from "lucide-react";
+import { installReadingAnchor } from "../lib/readingAnchor";
 import { ToolbarTooltip } from "./ToolbarButton";
 
 const SETTLE_MS = 700;
@@ -51,6 +52,8 @@ export function ScrollActions() {
     }
 
     measure();
+    const prose = reader.querySelector(".prose") ?? reader;
+    const stopReadingAnchor = installReadingAnchor(prose);
     const sizes = new ResizeObserver(measure);
     for (const element of [controls, reader, document.body]) sizes.observe(element);
     if (rail) sizes.observe(rail);
@@ -60,6 +63,7 @@ export function ScrollActions() {
     window.addEventListener("scroll", handleScroll, { passive: true });
     window.addEventListener("resize", measure);
     return () => {
+      stopReadingAnchor();
       sizes.disconnect();
       previews.disconnect();
       window.removeEventListener("scroll", handleScroll);
