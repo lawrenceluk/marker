@@ -624,7 +624,7 @@ function NoteAppBody({
   return (
     <AssetUrlsProvider enabled={imagesEnabled} urls={assetUrls} embedShellUrl={initialEmbedShellUrl}>
     <div className="min-h-screen bg-background">
-      <main className="note-shell" data-note-binding={tabBinding ?? undefined}>
+      <main className="note-shell" data-note-binding={tabBinding ?? undefined} data-note-rev={rev ?? undefined}>
         {appState !== "editing" && error && (
           <div role="alert" className="banner-error mb-6">
             {error}
