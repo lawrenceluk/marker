@@ -23,10 +23,10 @@ export function markerCsp(env: Env = process.env): string {
   const live = preview ? " https://vercel.live" : "";
   return [
     "default-src 'self'",
-    `script-src 'self' 'unsafe-inline'${dev ? " 'unsafe-eval'" : ""}${live}`,
+    `script-src 'self' 'unsafe-inline' https://analytics.luk.xyz${dev ? " 'unsafe-eval'" : ""}${live}`,
     `style-src 'self' 'unsafe-inline'${live}`,
     `img-src 'self' data: blob: https:`,
-    `connect-src 'self' ${storage}${preview ? " https://vercel.live wss://ws-us3.pusher.com" : ""}`,
+    `connect-src 'self' ${storage} https://analytics.luk.xyz${preview ? " https://vercel.live wss://ws-us3.pusher.com" : ""}`,
     `font-src 'self'${preview ? " https://vercel.live https://assets.vercel.com" : ""}`,
     `frame-src 'self' ${storage}${live}`,
     "object-src 'none'",

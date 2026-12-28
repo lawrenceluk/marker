@@ -64,6 +64,7 @@ export default function RootLayout({
     >
       <head>
         <link rel="alternate" type="text/plain" href="/llms.txt" />
+        <script defer src="https://analytics.luk.xyz/t.js" data-site="marker" />
       </head>
       <body className="antialiased"><PreviewProvider preview={process.env.VERCEL_ENV === "preview"}>{children}</PreviewProvider></body>
     </html>
