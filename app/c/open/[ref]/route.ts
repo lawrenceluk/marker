@@ -6,7 +6,13 @@ import {
   generateSessionHandle,
 } from "@/app/lib/noteSession";
 import { applyNoIndexHeaders } from "@/app/lib/robots";
-import { clientFingerprint, requestCreatorId, resolveNoteRef } from "@/app/lib/creators";
+import {
+  clientFingerprint,
+  creatorHash,
+  requestCreatorId,
+  resolveNoteRefByHash,
+  resolveOwnerDefaultCreatorHash,
+} from "@/app/lib/creators";
 
 /**
  * Resolve a folder list row: match the opaque ref against the creator's index,
@@ -18,8 +24,9 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   if (auth instanceof Response) return auth;
   const { ref } = await params;
   const id = requestCreatorId(request);
-  const result = id
-    ? await resolveNoteRef(id, ref, clientFingerprint(request.headers))
+  const cid = id ? creatorHash(id) : auth.kind === "owner" ? await resolveOwnerDefaultCreatorHash() : null;
+  const result = cid
+    ? await resolveNoteRefByHash(cid, ref, clientFingerprint(request.headers))
     : { status: "not_found" as const };
 
   if (result.status !== "ok") {

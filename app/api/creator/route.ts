@@ -4,9 +4,11 @@ import { applyNoIndexHeaders } from "@/app/lib/robots";
 import {
   CREATOR_SORTS,
   clientFingerprint,
-  listCreatorNotes,
+  creatorHash,
+  listCreatorNotesByHash,
   parseTagFilter,
   requestCreatorId,
+  resolveOwnerDefaultCreatorHash,
   type CreatorSort,
 } from "@/app/lib/creators";
 
@@ -18,12 +20,16 @@ function json(data: unknown, status = 200) {
 
 const NOT_FOUND = { error: "Creator not found" };
 
-/** A creator's folder: `Authorization: Bearer <creator_id>` or the `/c` cookie. One EVAL. */
+/**
+ * A creator's folder: `Authorization: Bearer <creator_id>`, the `/c` cookie,
+ * or (for a signed-in owner session) the server-resolved default folder.
+ */
 export async function GET(request: NextRequest) {
   const auth = await requireAccess(request);
   if (auth instanceof Response) return auth;
   const id = requestCreatorId(request);
-  if (!id) return json(NOT_FOUND, 404);
+  const cid = id ? creatorHash(id) : auth.kind === "owner" ? await resolveOwnerDefaultCreatorHash() : null;
+  if (!cid) return json(NOT_FOUND, 404);
 
   const params = request.nextUrl.searchParams;
   const filter = parseTagFilter(params.getAll("tag"));
@@ -40,7 +46,7 @@ export async function GET(request: NextRequest) {
     return json({ error: "cursor must be a non-negative integer" }, 400);
   }
 
-  const result = await listCreatorNotes(id, {
+  const result = await listCreatorNotesByHash(cid, {
     tags: filter.tags,
     sort,
     cursor,
