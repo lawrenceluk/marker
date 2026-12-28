@@ -5,6 +5,7 @@ import {
   CREATOR_SORTS,
   clientFingerprint,
   creatorHash,
+  hasExplicitCreatorCredential,
   listCreatorNotesByHash,
   parseTagFilter,
   requestCreatorId,
@@ -28,7 +29,11 @@ export async function GET(request: NextRequest) {
   const auth = await requireAccess(request);
   if (auth instanceof Response) return auth;
   const id = requestCreatorId(request);
-  const cid = id ? creatorHash(id) : auth.kind === "owner" ? await resolveOwnerDefaultCreatorHash() : null;
+  const cid = id
+    ? creatorHash(id)
+    : !hasExplicitCreatorCredential(request) && auth.kind === "owner"
+      ? await resolveOwnerDefaultCreatorHash()
+      : null;
   if (!cid) return json(NOT_FOUND, 404);
 
   const params = request.nextUrl.searchParams;

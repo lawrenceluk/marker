@@ -345,8 +345,8 @@ test("creator index: create, retag, move, rename, delete, expiry, cap, gate and 
     assert.equal(ownerDefault.status, 200);
     assert.ok(ownerDefault.body.notes.length > 0);
     assert.ok(!JSON.stringify(ownerDefault.body).includes(ALICE));
-    const ownerOpen = await openRef.GET(
-      new NextRequest(`http://localhost/c/open/${ownerDefault.body.notes[0].ref}`, { headers: { cookie: ownerCookie } }),
+    const ownerOpen = await openRoute.GET(
+      asOwner(new NextRequest(`http://localhost/c/open/${ownerDefault.body.notes[0].ref}`)),
       { params: Promise.resolve({ ref: ownerDefault.body.notes[0].ref }) },
     );
     assert.equal(ownerOpen.status, 303);

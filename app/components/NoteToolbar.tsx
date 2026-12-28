@@ -1,8 +1,19 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useSyncExternalStore, type ReactNode } from "react";
 import { CopyPlus, Ellipsis, Home, KeyRound, Pencil, Search, Share2, Smartphone, Tags } from "lucide-react";
 import { buildOpenInAppUrl, canShowOpenInApp } from "../lib/openInApp";
+
+const noopSubscribe = () => () => {};
+function getShowOpenInApp(): boolean {
+  if (typeof window === "undefined") return false;
+  const webkit = (window as unknown as { webkit?: { messageHandlers?: { markerBridge?: unknown } } }).webkit;
+  return canShowOpenInApp({
+    userAgent: navigator.userAgent,
+    maxTouchPoints: navigator.maxTouchPoints,
+    inNativeApp: Boolean(webkit?.messageHandlers?.markerBridge),
+  });
+}
 import { CopyButton } from "./CopyButton";
 import { DeleteButton } from "./DeleteButton";
 import { ToolbarButton } from "./ToolbarButton";
@@ -34,19 +45,8 @@ export function NoteToolbar({
   onPersistToggle, persistDisabled = false, onRename, onChangeKey, onDuplicate, duplicateDisabled = false, content = "",
   onEdit, editDisabled = false, onDelete, deleteDisabled = false, onEditTags,
 }: NoteToolbarProps) {
-  const [showOpenInApp, setShowOpenInApp] = useState(false);
+  const showOpenInApp = useSyncExternalStore(noopSubscribe, getShowOpenInApp, () => false);
   const openInAppUrl = buildOpenInAppUrl(shareUrl);
-
-  useEffect(() => {
-    const webkit = (window as unknown as { webkit?: { messageHandlers?: { markerReader?: unknown } } }).webkit;
-    setShowOpenInApp(
-      canShowOpenInApp({
-        userAgent: navigator.userAgent,
-        maxTouchPoints: navigator.maxTouchPoints,
-        inNativeApp: Boolean(webkit?.messageHandlers?.markerReader),
-      }),
-    );
-  }, []);
 
   return <nav aria-label="Note actions" className="note-toolbar">
     <ToolbarButton label="Home" onClick={onHome} tooltipAlign="start"><Home size={18} /></ToolbarButton>

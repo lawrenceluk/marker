@@ -9,6 +9,7 @@ import { applyNoIndexHeaders } from "@/app/lib/robots";
 import {
   clientFingerprint,
   creatorHash,
+  hasExplicitCreatorCredential,
   requestCreatorId,
   resolveNoteRefByHash,
   resolveOwnerDefaultCreatorHash,
@@ -24,7 +25,11 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   if (auth instanceof Response) return auth;
   const { ref } = await params;
   const id = requestCreatorId(request);
-  const cid = id ? creatorHash(id) : auth.kind === "owner" ? await resolveOwnerDefaultCreatorHash() : null;
+  const cid = id
+    ? creatorHash(id)
+    : !hasExplicitCreatorCredential(request) && auth.kind === "owner"
+      ? await resolveOwnerDefaultCreatorHash()
+      : null;
   const result = cid
     ? await resolveNoteRefByHash(cid, ref, clientFingerprint(request.headers))
     : { status: "not_found" as const };

@@ -33,6 +33,14 @@ export function bearerCreatorId(headers: HeaderSource): string | null {
   return match ? normalizeCreatorId(match[1]) : null;
 }
 
+/** True when the caller explicitly attempted to supply a creator id (even if malformed). */
+export function hasExplicitCreatorCredential(request: { headers: HeaderSource; cookies: CookieSource }): boolean {
+  const auth = request.headers.get("authorization");
+  if (auth && /^Bearer\s+/i.test(auth)) return true;
+  const cookie = request.cookies.get(CREATOR_COOKIE)?.value;
+  return Boolean(cookie && cookie.trim().length > 0);
+}
+
 /** Explicit bearer header first (agents), then the browser's folder cookie. */
 export function requestCreatorId(request: { headers: HeaderSource; cookies: CookieSource }): string | null {
   return bearerCreatorId(request.headers) ?? normalizeCreatorId(request.cookies.get(CREATOR_COOKIE)?.value);
@@ -301,27 +309,30 @@ const RESOLVE_OWNER_FOLDER_SCRIPT = `
 local prefix = ARGV[1]
 local pattern = prefix .. 'cidx:*:meta'
 local cursor = '0'
-local best_cid, best_count = nil, -1
-local point_one_cid = nil
+local best_cid, best_count, best_created = nil, -1, math.huge
+local p1_cid, p1_count, p1_created = nil, -1, math.huge
 repeat
   local res = redis.call('SCAN', cursor, 'MATCH', pattern, 'COUNT', 100)
   cursor = res[1]
   for _, key in ipairs(res[2]) do
     local cid = string.sub(key, #prefix + 6, #key - 5)
     if #cid == 64 then
-      local name = redis.call('HGET', key, 'name') or ''
+      local meta = redis.call('HMGET', key, 'name', 'created_at')
+      local name = meta[1] or ''
+      local created = tonumber(meta[2]) or math.huge
       local count = tonumber(redis.call('ZCARD', prefix .. 'cidx:' .. cid)) or 0
       if string.lower(name) == 'point one' then
-        point_one_cid = cid
+        if count > p1_count or (count == p1_count and (created < p1_created or (created == p1_created and (not p1_cid or cid < p1_cid)))) then
+          p1_cid, p1_count, p1_created = cid, count, created
+        end
       end
-      if count > best_count then
-        best_count = count
-        best_cid = cid
+      if count > best_count or (count == best_count and (created < best_created or (created == best_created and (not best_cid or cid < best_cid)))) then
+        best_cid, best_count, best_created = cid, count, created
       end
     end
   end
 until cursor == '0'
-return point_one_cid or best_cid or ''
+return p1_cid or best_cid or ''
 `;
 
 /** Server-side owner-session → default folder hash resolution. Never exposes raw ids. */
