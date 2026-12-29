@@ -65,6 +65,8 @@ const rows: Row[] = [
   ["api/revision", "GET", undefined, read],
   ["api/comments", "GET", undefined, read],
   ["api/comments", "POST", { if_rev: 1, operations: [op] }, scoped],
+  ["api/notes-in", "GET", undefined, scoped],
+  ["api/notes-in", "POST", {}, [401, 401, 201, 201]],
   ["api/drafts", "GET", undefined, scoped],
   ["api/drafts", "POST", { if_rev: 1, changes: [] }, [401, 401, 400, 400]],
   ["api/meta", "PATCH", { seen: true }, scoped],

@@ -1,7 +1,7 @@
 "use client";
 
 import { useSyncExternalStore, type ReactNode } from "react";
-import { CopyPlus, Ellipsis, Home, KeyRound, Pencil, Search, Share2, Smartphone, Tags } from "lucide-react";
+import { CheckCircle2, CopyPlus, Ellipsis, Home, KeyRound, Pencil, Search, Send, Share2, Smartphone, Tags } from "lucide-react";
 import { buildOpenInAppUrl, canShowOpenInApp } from "../lib/openInApp";
 
 const noopSubscribe = () => () => {};
@@ -38,12 +38,17 @@ interface NoteToolbarProps {
   deleteDisabled?: boolean;
   /** Present only when the viewer holds this note's creator id. */
   onEditTags?: () => void;
+  /** Present when signed in as owner to signal Point One that notes are ready. */
+  onNotesIn?: () => void;
+  notesInDisabled?: boolean;
+  notesInSent?: boolean;
 }
 
 export function NoteToolbar({
   commentsButton, onHome, persist = false, shareUrl = null,
   onPersistToggle, persistDisabled = false, onRename, onChangeKey, onDuplicate, duplicateDisabled = false, content = "",
   onEdit, editDisabled = false, onDelete, deleteDisabled = false, onEditTags,
+  onNotesIn, notesInDisabled = false, notesInSent = false,
 }: NoteToolbarProps) {
   const showOpenInApp = useSyncExternalStore(noopSubscribe, getShowOpenInApp, () => false);
   const openInAppUrl = buildOpenInAppUrl(shareUrl);
@@ -61,6 +66,22 @@ export function NoteToolbar({
     {onEdit && <ToolbarButton label="Edit" onClick={onEdit} disabled={editDisabled}><Pencil size={18} /></ToolbarButton>}
     <PreviewTag />
     <ToolbarMenu label="More" icon={<Ellipsis size={18} />} tooltipAlign="end">
+      {onNotesIn && (
+        <button
+          type="button"
+          className="toolbar-menu-item"
+          disabled={notesInDisabled}
+          onClick={event => {
+            closeMenu(event.currentTarget);
+            onNotesIn();
+          }}
+        >
+          {notesInSent
+            ? <CheckCircle2 size={18} aria-hidden="true" />
+            : <Send size={18} aria-hidden="true" />}
+          {notesInSent ? "Notes are in" : "Notes are in"}
+        </button>
+      )}
       {showOpenInApp && openInAppUrl && (
         <button
           type="button"

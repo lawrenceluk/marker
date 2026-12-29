@@ -123,6 +123,8 @@ function NoteAppBody({
   const [assetUrls, setAssetUrls] = useState(initialAssetUrls);
   const [persist, setPersist] = useState(initialPersist);
   const [isTogglingPersist, setIsTogglingPersist] = useState(false);
+  const [isSendingNotesIn, setIsSendingNotesIn] = useState(false);
+  const [notesInSentRev, setNotesInSentRev] = useState<number | null>(null);
   const [rawKey, setRawKey] = useState<string | null>(persistNoteKey);
   const origin = useSyncExternalStore(subscribeOrigin, browserOrigin, serverOrigin);
   const [isRenaming, setIsRenaming] = useState(false);
@@ -559,6 +561,45 @@ function NoteAppBody({
     }
   }
 
+  async function handleNotesIn() {
+    if (isSendingNotesIn) return;
+    if (rev !== null && notesInSentRev === rev) {
+      setToast({ message: "Already sent for this revision.", autoDismissMs: 2500 });
+      return;
+    }
+    setIsSendingNotesIn(true);
+    try {
+      const res = await noteFetch("/api/notes-in", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      const data = await readJsonSafe(res);
+      if (isNoteSwitchedResponse(res.status, data)) return;
+      if (!res.ok) {
+        throw new Error(apiErrorMessage(data, "Couldn't notify Point One. Try again."));
+      }
+      const eventRev = typeof (data.event as { rev?: unknown } | undefined)?.rev === "number"
+        ? (data.event as { rev: number }).rev
+        : rev;
+      if (typeof eventRev === "number") {
+        setNotesInSentRev(eventRev);
+      }
+      setToast({
+        message: data.already_sent ? "Already sent for this revision." : "Notes sent to Point One.",
+        autoDismissMs: 2500,
+      });
+    } catch (err) {
+      setToast({
+        message: err instanceof Error ? err.message : "Couldn't notify Point One. Try again.",
+        error: true,
+        autoDismissMs: 3500,
+      });
+    } finally {
+      setIsSendingNotesIn(false);
+    }
+  }
+
   function toolbar(commentsButton: ReactNode) {
     return <>
       <NoteToolbar
@@ -589,6 +630,9 @@ function NoteAppBody({
           setIsEditingTags(true);
           setError(null);
         } : undefined}
+        onNotesIn={owner && !isNew ? () => void handleNotesIn() : undefined}
+        notesInDisabled={isSendingNotesIn || isReloading || isDeleting}
+        notesInSent={rev !== null && notesInSentRev === rev}
       />
       <NoteCreator
           key={isEditingTags ? "editing" : "viewing"}
