@@ -204,11 +204,11 @@ local function prune(m)
   for _, t in ipairs(redis.call('HKEYS', counts)) do untag(m, t) end
 end
 local function load(m)
-  local f = redis.call('HMGET', note_hash(m), 'cid', 'title', 'tags', 'updated_at', 'created_at', 'rev', 'seen_rev')
+  local f = redis.call('HMGET', note_hash(m), 'cid', 'title', 'tags', 'updated_at', 'created_at', 'rev', 'seen_rev', 'storage_id')
   if f[1] ~= c then prune(m) return nil end
   -- [8]: changed since a person last saw it (notes that predate tracking have no seen_rev and are not new).
   local unseen = f[7] and (tonumber(f[6]) or 0) > (tonumber(f[7]) or 0) and '1' or '0'
-  return { m, f[2] and '1' or '0', f[2] or '', f[3] or '[]', f[4] or '', f[5] or '', '', unseen }
+  return { m, f[2] and '1' or '0', f[2] or '', f[3] or '[]', f[4] or '', f[5] or '', '', unseen, f[8] or '' }
 end
 local function finish(r)
   if r[2] == '0' then r[3] = string.sub(redis.call('HGET', note_hash(r[1]), 'content') or '', 1, 4000) end
@@ -277,6 +277,8 @@ export async function checkCreator(creatorId: string, client: string): Promise<G
 
 export type CreatorNoteRow = {
   ref: string;
+  /** Stable non-secret note identity (storage_id UUID), or null for legacy notes. */
+  note_id: string | null;
   title: string;
   tags: string[];
   updated_at: number | null;
@@ -382,11 +384,13 @@ export async function listCreatorNotesByHash(
   tags.sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
 
   const now = Date.now();
-  const notes = (rows ?? []).map(([key, hasTitle, title, rowTags, updated, created, pttl, unseen]) => {
+  const notes = (rows ?? []).map(([key, hasTitle, title, rowTags, updated, created, pttl, unseen, storageId]) => {
     const resolved = hasTitle === "1" ? String(title) : previewFromMarkdown(String(title))?.title ?? "";
     const ttl = Number(pttl);
+    const id = typeof storageId === "string" && storageId.trim().length > 0 ? storageId.trim() : null;
     return {
       ref: noteRef(cid, String(key)),
+      note_id: id,
       title: resolved,
       tags: parseTags(String(rowTags)),
       updated_at: num(updated),
