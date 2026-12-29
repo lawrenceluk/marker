@@ -68,7 +68,7 @@ export function DeleteButton({
     }
   }
 
-  const label = armed ? "Press again to delete note" : "Delete note";
+  const label = armed ? "Press again to delete note" : "Delete";
 
   return (
     <button

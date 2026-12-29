@@ -576,7 +576,7 @@ function NoteAppBody({
       const data = await readJsonSafe(res);
       if (isNoteSwitchedResponse(res.status, data)) return;
       if (!res.ok) {
-        throw new Error(apiErrorMessage(data, "Couldn't hand back to Point One. Try again."));
+        throw new Error(apiErrorMessage(data, "Hand back failed"));
       }
       const event = data.event as { rev?: unknown; created_at?: unknown } | undefined;
       const eventRev = typeof event?.rev === "number" ? event.rev : rev;
@@ -593,7 +593,7 @@ function NoteAppBody({
       }
     } catch (err) {
       setToast({
-        message: err instanceof Error ? err.message : "Couldn't hand back to Point One. Try again.",
+        message: err instanceof Error ? err.message : "Hand back failed",
         error: true,
         autoDismissMs: 3500,
       });

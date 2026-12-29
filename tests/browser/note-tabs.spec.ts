@@ -30,7 +30,7 @@ async function desyncSessionCookie(
 }
 
 async function expectSwitchedToast(page: import("@playwright/test").Page) {
-  await expect(page.getByRole("status")).toContainText("Note changed in another tab");
+  await expect(page.getByRole("status")).toContainText("Changed elsewhere");
   await expect(page.getByRole("button", { name: "Reopen" })).toBeVisible();
 }
 
@@ -235,7 +235,7 @@ test("stale binding shows toast on rename and delete", async ({ browser, request
   await expectAbsent(request, renamed);
 
   await follower.getByRole("button", { name: "More" }).click();
-  await follower.getByRole("button", { name: "Delete note" }).click();
+  await follower.getByRole("button", { name: "Delete", exact: true }).click();
   await follower.getByRole("button", { name: "Press again to delete note" }).click();
   await expectSwitchedToast(follower);
 

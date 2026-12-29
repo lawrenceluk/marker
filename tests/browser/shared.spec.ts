@@ -16,10 +16,10 @@ test("a shared note opens on a phone without authentication or private actions",
   await expect(page.getByRole("button", { name: /^(Edit|Comments|Delete)\b/ })).toHaveCount(0);
   await page.getByRole("button", { name: "Share", exact: true }).click();
   await expect(page.getByRole("button", { name: "Copy link" })).toBeEnabled();
-  await expect(page.getByRole("dialog", { name: "Share options" })).toContainText("Anyone with the link can read");
+  await expect(page.getByRole("dialog", { name: "Share options" })).toContainText("Anyone with this link can read");
   await page.getByRole("button", { name: "More", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Copy text" })).toBeVisible();
-  await expect(page.getByRole("button", { name: /Duplicate note|Change key|Edit tags|Delete/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Copy", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Duplicate|Change key|Tags|Delete/ })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "A plan we can work on together" })).toBeVisible();
   expect(pageErrors).toEqual([]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);

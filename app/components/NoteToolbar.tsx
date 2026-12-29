@@ -62,7 +62,7 @@ export function NoteToolbar({
       <button type="button" role="switch" aria-label="Persistent link" aria-checked={persist} aria-disabled={persistDisabled} onClick={() => { if (!persistDisabled) onPersistToggle?.(); }} className="toolbar-menu-item justify-between">
         Persistent link<span className="switch" data-on={persist ? "true" : "false"} aria-hidden="true" />
       </button>
-      <p className="px-4 py-2 text-xs text-muted">Anyone with the link can read the note, comments, quoted text and image markup.</p>
+      <p className="px-4 py-2 text-xs text-muted">Anyone with this link can read the note and comments.</p>
     </ToolbarMenu>
     {commentsButton}
     {onEdit && <ToolbarButton label="Edit" onClick={onEdit} disabled={editDisabled}><Pencil size={18} /></ToolbarButton>}
@@ -97,11 +97,11 @@ export function NoteToolbar({
           <Smartphone size={18} aria-hidden="true" />Open in app
         </button>
       )}
-      <button type="button" className="toolbar-menu-item" onClick={event => { closeMenu(event.currentTarget); onChangeKey?.(); }}><Search size={18} aria-hidden="true" />Open another note</button>
-      <CopyButton text={content} label="Copy text" icon="with-label" className="toolbar-menu-item" />
-      {onDuplicate && <button type="button" className="toolbar-menu-item" disabled={duplicateDisabled} onClick={event => { closeMenu(event.currentTarget); onDuplicate(); }}><CopyPlus size={18} aria-hidden="true" />Duplicate note</button>}
+      <button type="button" className="toolbar-menu-item" onClick={event => { closeMenu(event.currentTarget); onChangeKey?.(); }}><Search size={18} aria-hidden="true" />Open</button>
+      <CopyButton text={content} label="Copy" icon="with-label" className="toolbar-menu-item" />
+      {onDuplicate && <button type="button" className="toolbar-menu-item" disabled={duplicateDisabled} onClick={event => { closeMenu(event.currentTarget); onDuplicate(); }}><CopyPlus size={18} aria-hidden="true" />Duplicate</button>}
       {onRename && <button type="button" className="toolbar-menu-item" onClick={event => { closeMenu(event.currentTarget); onRename(); }}><KeyRound size={18} aria-hidden="true" />Change key</button>}
-      {onEditTags && <button type="button" className="toolbar-menu-item" onClick={event => { closeMenu(event.currentTarget); onEditTags(); }}><Tags size={18} aria-hidden="true" />Edit tags</button>}
+      {onEditTags && <button type="button" className="toolbar-menu-item" onClick={event => { closeMenu(event.currentTarget); onEditTags(); }}><Tags size={18} aria-hidden="true" />Tags</button>}
       {onDelete && <><hr className="toolbar-menu-rule" /><DeleteButton onDelete={onDelete} disabled={deleteDisabled} menu /></>}
     </ToolbarMenu>
   </nav>;

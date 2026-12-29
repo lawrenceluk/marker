@@ -31,7 +31,7 @@ test("creator folder: token link, AND tag filter, open a row, edit tags in the n
   await expect(folder.getByRole("link", { name: "q4" })).toBeVisible();
 
   await page.getByRole("button", { name: "More" }).click();
-  await page.getByRole("button", { name: "Edit tags" }).click();
+  await page.getByRole("button", { name: "Tags", exact: true }).click();
   await page.getByLabel("Tags").fill("plans, Done");
   await page.getByRole("button", { name: "Save" }).click();
   await expect(folder.getByRole("link", { name: "done" })).toBeVisible();
@@ -48,7 +48,7 @@ test("creator folder: token link, AND tag filter, open a row, edit tags in the n
   await expect(other.getByLabel("Folder").getByText("Lawrence's plans")).toBeVisible();
   await expect(other.getByLabel("Folder").getByRole("link")).toHaveCount(3);
   await other.getByRole("button", { name: "More" }).click();
-  await expect(other.getByRole("button", { name: "Edit tags" })).toHaveCount(0);
+  await expect(other.getByRole("button", { name: "Tags", exact: true })).toHaveCount(0);
 
   // Pasting the id on /c opens the folder; a wrong id is refused.
   await other.goto("/c");
