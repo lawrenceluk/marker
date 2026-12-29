@@ -61,11 +61,11 @@ test("five actions fit one row; share and more preserve note actions", async ({ 
   await page.setViewportSize({ width: 320, height: 600 });
   await expect.poll(async () => (await more.boundingBox())!.x + menu.width).toBeLessThanOrEqual(312);
   await page.setViewportSize(originalSize);
-  await expect(more.getByRole("button")).toHaveText(["Hand back", "Open", "Copy", "Duplicate", "Change key", "Delete"]);
-  for (const name of ["Hand back", "Open", "Copy", "Duplicate", "Change key", "Delete"])
+  await expect(more.getByRole("button")).toHaveText(["Hand back", "Find", "Copy", "Duplicate", "Change key", "Delete"]);
+  for (const name of ["Hand back", "Find", "Copy", "Duplicate", "Change key", "Delete"])
     await expect(more.getByRole("button", { name, exact: true }).locator("svg")).toHaveCount(1);
   await page.keyboard.press("ArrowDown");
-  await expect(more.getByRole("button", { name: "Open", exact: true })).toBeFocused();
+  await expect(more.getByRole("button", { name: "Find", exact: true })).toBeFocused();
   await page.screenshot({ animations: "disabled", path: `test-results/more-${info.project.name}.png` });
   await activate(more.getByRole("button", { name: "Copy", exact: true }), touch);
   expect(await page.evaluate(() => (window as unknown as { copied: string }).copied)).toBe(content);
@@ -76,7 +76,7 @@ test("five actions fit one row; share and more preserve note actions", async ({ 
   await expect(page).toHaveURL(new RegExp(`${key}-renamed`));
   expect((await (await request.get(`/api/content?key=${key}-renamed`)).json()).content).toBe(content);
   await activate(nav.getByRole("button", { name: "More", exact: true }), touch);
-  await activate(more.getByRole("button", { name: "Open", exact: true }), touch);
+  await activate(more.getByRole("button", { name: "Find", exact: true }), touch);
   await expect(page.getByRole("heading", { name: "Marker", exact: true })).toBeVisible();
   await page.goto(`/?key=${key}-renamed&persist=1`);
   await activate(nav.getByRole("button", { name: "More", exact: true }), touch);
