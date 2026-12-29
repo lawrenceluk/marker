@@ -32,6 +32,7 @@ The owner may use all delegated operations. An agent needs each named scope. Oth
 | POST `/api/content` with creator or tag fields | Owner or agent with `content` and `meta` | Folder-aware publishers must also supply the required creator proof. |
 | PATCH, DELETE `/api/content` and POST `/api/content/duplicate` | Owner only | Renaming breaks links, deleting removes data and duplicating creates a separately shareable copy. |
 | POST `/api/comments` | Owner or agent with `comments` | Review tools may create, reply, resolve, reopen, pin and draw. Including replacement `content` also requires `content` scope. Auth determines the new author label. |
+| GET, POST `/api/notes-in` | Owner or agent with `comments` | Records and lists "Hand back to Point One" review signals (`note_id`, `title`, `rev`, `actor`, comment counts — never raw bearer keys), deduplicated per `(note_id, rev, actor)`. |
 | GET, POST `/api/drafts` and embedded `responses` | Owner or agent with `drafts` | Editable choices and free text are private. Other readers get empty responses even in alternate APIs and server-rendered pages. |
 | PATCH `/api/meta`, read creator, tag and seen fields | Owner or agent with `meta` | The browser and publishers may mark a note seen and manage metadata for a known note. Creator changes still require creator proof. |
 | POST `/api/assets`, image and HTML upload | Owner or agent with `assets` | Editors and publishers consume storage by uploading bytes or reserving a presigned PUT. Writing a reference into Markdown also needs `content`. |

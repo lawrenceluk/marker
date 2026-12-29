@@ -564,7 +564,6 @@ function NoteAppBody({
   async function handleNotesIn() {
     if (isSendingNotesIn) return;
     if (rev !== null && notesInSentRev === rev) {
-      setToast({ message: "Already sent for this revision.", autoDismissMs: 2500 });
       return;
     }
     setIsSendingNotesIn(true);
@@ -577,21 +576,24 @@ function NoteAppBody({
       const data = await readJsonSafe(res);
       if (isNoteSwitchedResponse(res.status, data)) return;
       if (!res.ok) {
-        throw new Error(apiErrorMessage(data, "Couldn't notify Point One. Try again."));
+        throw new Error(apiErrorMessage(data, "Couldn't hand back to Point One. Try again."));
       }
-      const eventRev = typeof (data.event as { rev?: unknown } | undefined)?.rev === "number"
-        ? (data.event as { rev: number }).rev
-        : rev;
+      const event = data.event as { rev?: unknown; created_at?: unknown } | undefined;
+      const eventRev = typeof event?.rev === "number" ? event.rev : rev;
       if (typeof eventRev === "number") {
         setNotesInSentRev(eventRev);
       }
-      setToast({
-        message: data.already_sent ? "Already sent for this revision." : "Notes sent to Point One.",
-        autoDismissMs: 2500,
-      });
+      if (!data.already_sent) {
+        const at = typeof event?.created_at === "number" ? new Date(event.created_at) : new Date();
+        const timeStr = at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+        setToast({
+          message: `Handed back · ${timeStr}`,
+          autoDismissMs: 2800,
+        });
+      }
     } catch (err) {
       setToast({
-        message: err instanceof Error ? err.message : "Couldn't notify Point One. Try again.",
+        message: err instanceof Error ? err.message : "Couldn't hand back to Point One. Try again.",
         error: true,
         autoDismissMs: 3500,
       });

@@ -4,6 +4,8 @@ import { useSyncExternalStore, type ReactNode } from "react";
 import { CheckCircle2, CopyPlus, Ellipsis, Home, KeyRound, Pencil, Search, Send, Share2, Smartphone, Tags } from "lucide-react";
 import { buildOpenInAppUrl, canShowOpenInApp } from "../lib/openInApp";
 
+const NOTES_IN_MENU_LABEL = "Hand back to Point One";
+
 const noopSubscribe = () => () => {};
 function getShowOpenInApp(): boolean {
   if (typeof window === "undefined") return false;
@@ -79,7 +81,7 @@ export function NoteToolbar({
           {notesInSent
             ? <CheckCircle2 size={18} aria-hidden="true" />
             : <Send size={18} aria-hidden="true" />}
-          {notesInSent ? "Notes are in" : "Notes are in"}
+          {NOTES_IN_MENU_LABEL}
         </button>
       )}
       {showOpenInApp && openInAppUrl && (

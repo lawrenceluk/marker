@@ -91,7 +91,7 @@ test("notes-in POST/GET enforces auth, idempotency per rev, and never leaks raw 
   assert.equal(firstBody.event.title, "Weekend Plan");
   assert.equal(firstBody.event.rev, 1);
   assert.equal(firstBody.event.actor, "owner");
-  assert.equal(firstBody.event.id, `${created.storageId}:rev:1`);
+  assert.equal(firstBody.event.id, `${created.storageId}:rev:1:owner`);
   assert.equal(JSON.stringify(firstBody).includes(secretKey), false);
 
   // Second tap on the same rev is an idempotent no-op (200, already_sent: true).
@@ -111,14 +111,25 @@ test("notes-in POST/GET enforces auth, idempotency per rev, and never leaks raw 
   assert.equal(listRes.status, 200);
   const listBody = await listRes.json();
   assert.equal(listBody.events.length, 1);
-  assert.equal(listBody.events[0].id, `${created.storageId}:rev:1`);
+  assert.equal(listBody.events[0].id, `${created.storageId}:rev:1:owner`);
   assert.equal(listBody.events[0].title, "Weekend Plan");
   assert.equal(JSON.stringify(listBody).includes(secretKey), false);
 
+  // An agent POST at the same rev is isolated by actor and does not collide with owner's dedupe key.
+  const agentPost = await POST(asAgent(`${ownerOrigin()}/api/notes-in`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ key: secretKey }),
+  }));
+  assert.equal(agentPost.status, 201);
+  const agentPostBody = await agentPost.json();
+  assert.equal(agentPostBody.event.actor, "agent");
+  assert.equal(agentPostBody.event.id, `${created.storageId}:rev:1:agent`);
+
   // Also verify raw Redis event list contains no secretKey.
   const rawStored = await fixture.client.lRange(`${storagePrefix()}notes_in:events`, 0, -1);
-  assert.equal(rawStored.length, 1);
-  assert.equal(rawStored[0].includes(secretKey), false);
+  assert.equal(rawStored.length, 2);
+  assert.equal(rawStored.every((entry: string) => !entry.includes(secretKey)), true);
 
   // After a rev bump (new comment or edit), tapping again records a new event (201).
   const updated = await writeNote(secretKey, "# Weekend Plan\n\nUpdated body", { ifRev: 1 });
@@ -132,10 +143,10 @@ test("notes-in POST/GET enforces auth, idempotency per rev, and never leaks raw 
   const thirdBody = await third.json();
   assert.equal(thirdBody.already_sent, false);
   assert.equal(thirdBody.event.rev, 2);
-  assert.equal(thirdBody.event.id, `${created.storageId}:rev:2`);
+  assert.equal(thirdBody.event.id, `${created.storageId}:rev:2:owner`);
 
   const listAfter = await (await GET(asAgent(`${ownerOrigin()}/api/notes-in`, { method: "GET" }))).json();
-  assert.equal(listAfter.events.length, 2);
+  assert.equal(listAfter.events.length, 3);
   assert.equal(listAfter.events[0].rev, 2);
   assert.equal(listAfter.events[1].rev, 1);
 });

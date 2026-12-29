@@ -27,8 +27,8 @@ export function notesInEventsKey(): string {
   return `${storagePrefix()}notes_in:events`;
 }
 
-export function notesInDedupeKey(noteId: string, rev: number): string {
-  return `${storagePrefix()}notes_in:dedupe:${noteId}:${rev}`;
+export function notesInDedupeKey(noteId: string, rev: number, actor: "owner" | "agent"): string {
+  return `${storagePrefix()}notes_in:dedupe:${noteId}:${rev}:${actor}`;
 }
 
 function sha256Hex(value: string): string {
@@ -63,7 +63,7 @@ export async function recordNotesIn(
     : keyHash.slice(0, 16);
   const openComments = note.comments.filter((thread) => !thread.resolved).length;
   const candidate: NotesInEvent = {
-    id: `${noteId}:rev:${note.rev}`,
+    id: `${noteId}:rev:${note.rev}:${actor}`,
     note_id: noteId,
     title: resolveTitle(note.content),
     rev: note.rev,
@@ -75,7 +75,7 @@ export async function recordNotesIn(
 
   const result = await redis.eval<string[], [number | string, string]>(
     RECORD_NOTES_IN_SCRIPT,
-    [notesInDedupeKey(noteId, note.rev), notesInEventsKey()],
+    [notesInDedupeKey(noteId, note.rev, actor), notesInEventsKey()],
     [JSON.stringify(candidate), String(DEDUPE_TTL_SECONDS), String(MAX_NOTES_IN_EVENTS - 1)],
   );
 
