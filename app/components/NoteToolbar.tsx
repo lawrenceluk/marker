@@ -97,7 +97,7 @@ export function NoteToolbar({
           <Smartphone size={18} aria-hidden="true" />Open in app
         </button>
       )}
-      <button type="button" className="toolbar-menu-item" onClick={event => { closeMenu(event.currentTarget); onChangeKey?.(); }}><Search size={18} aria-hidden="true" />Open</button>
+      <button type="button" className="toolbar-menu-item" onClick={event => { closeMenu(event.currentTarget); onChangeKey?.(); }}><Search size={18} aria-hidden="true" />Find</button>
       <CopyButton text={content} label="Copy" icon="with-label" className="toolbar-menu-item" />
       {onDuplicate && <button type="button" className="toolbar-menu-item" disabled={duplicateDisabled} onClick={event => { closeMenu(event.currentTarget); onDuplicate(); }}><CopyPlus size={18} aria-hidden="true" />Duplicate</button>}
       {onRename && <button type="button" className="toolbar-menu-item" onClick={event => { closeMenu(event.currentTarget); onRename(); }}><KeyRound size={18} aria-hidden="true" />Change key</button>}
