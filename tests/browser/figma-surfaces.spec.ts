@@ -197,7 +197,7 @@ async function suite(page: Page, scheme: "light" | "dark", rows: Row[], fixtures
   color("hover fill", figma.MenuRow.hover.fill, (await read(item)).background);
   color("hover icon", figma.MenuRow.hover.icon, (await read(item.locator("svg"))).color);
   surface = "MenuRow · danger armed";
-  const del = menu.getByRole("button", { name: "Delete note" });
+  const del = menu.getByRole("button", { name: "Delete", exact: true });
   await del.click();
   const armed = menu.getByRole("button", { name: "Press again to delete note" });
   await expect(armed).toBeVisible();

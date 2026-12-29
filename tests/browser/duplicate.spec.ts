@@ -80,7 +80,7 @@ test("duplicate note: menu, processing toast, redirect, arrival toast with Chang
   await expect(page.getByRole("heading", { name: "Original" })).toBeVisible();
 
   await page.getByRole("button", { name: "More" }).click();
-  await page.getByRole("button", { name: "Duplicate note" }).click();
+  await page.getByRole("button", { name: "Duplicate", exact: true }).click();
   await expect(page.getByRole("status")).toContainText("Duplicating");
 
   await expect(page.getByRole("heading", { name: "[COPY] Original" })).toBeVisible({ timeout: 15000 });
@@ -111,7 +111,7 @@ test("duplicate copies image and embed independently of the source note", async 
   await expect(page.locator(".note-embed iframe")).toBeVisible();
 
   await page.getByRole("button", { name: "More" }).click();
-  await page.getByRole("button", { name: "Duplicate note" }).click();
+  await page.getByRole("button", { name: "Duplicate", exact: true }).click();
   await expect(page.getByRole("heading", { name: "[COPY] Assets" })).toBeVisible({ timeout: 15000 });
 
   const copyKey = keyFromPersistUrl(page.url());
@@ -141,7 +141,7 @@ test("duplicate drops folder metadata without creator proof", async ({ page, req
   await expect(page.getByRole("link", { name: "Dup tester", exact: true })).toBeVisible();
 
   await page.getByRole("button", { name: "More" }).click();
-  await page.getByRole("button", { name: "Duplicate note" }).click();
+  await page.getByRole("button", { name: "Duplicate", exact: true }).click();
   await expect(page.getByRole("heading", { name: "[COPY] Foldered" })).toBeVisible({ timeout: 15000 });
 
   const copyKey = keyFromPersistUrl(page.url());
@@ -156,7 +156,7 @@ test("duplicate copy is marked seen after load", async ({ page, request }, info)
   await request.post("/api/content", { data: { key, content: "# Seen\nbody.", if_rev: 0 } });
   await page.goto(`/?key=${encodeURIComponent(key)}&persist=1`);
   await page.getByRole("button", { name: "More" }).click();
-  await page.getByRole("button", { name: "Duplicate note" }).click();
+  await page.getByRole("button", { name: "Duplicate", exact: true }).click();
   await expect(page.getByRole("heading", { name: "[COPY] Seen" })).toBeVisible({ timeout: 15000 });
 
   const copyKey = keyFromPersistUrl(page.url());
@@ -187,9 +187,9 @@ test("stale tab duplicate returns 409 without creating a copy", async ({ browser
     await route.continue();
   });
   await follower.getByRole("button", { name: "More" }).click();
-  await follower.getByRole("button", { name: "Duplicate note" }).click();
+  await follower.getByRole("button", { name: "Duplicate", exact: true }).click();
   await expect(
-    follower.getByRole("status").filter({ hasText: "Note changed in another tab" }),
+    follower.getByRole("status").filter({ hasText: "Changed elsewhere" }),
   ).toBeVisible();
   expect(binding).toBeTruthy();
   await expect(follower.getByRole("heading", { name: "A" })).toBeVisible();

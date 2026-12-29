@@ -104,7 +104,7 @@ test("the reader, comments, menus, toasts and editor follow a single surface tok
   await page.getByRole("button", { name: "Cancel" }).click();
   await page.getByRole("button", { name: "More", exact: true }).click();
   await expect(page.getByRole("dialog", { name: "More options" })).toHaveCSS("background-color", fill);
-  await page.getByRole("button", { name: "Duplicate note" }).click();
+  await page.getByRole("button", { name: "Duplicate", exact: true }).click();
   const toast = page.locator(".note-toast");
   await expect(toast).toContainText("Viewing duplicate");
   await expect(toast).toHaveCSS("background-color", fill);

@@ -82,7 +82,7 @@ test("note byline opens active and remembered folders, with deep-linked tags and
     expect(noteOnlyMeta.creator_linked).toBe(false);
     expect(noteOnlyMeta.creator_folder_href).toBe(meta.creator_folder_href);
     await other.getByRole("button", { name: "More" }).click();
-    await expect(other.getByRole("button", { name: "Edit tags" })).toHaveCount(0);
+    await expect(other.getByRole("button", { name: "Tags", exact: true })).toHaveCount(0);
     await other.getByRole("button", { name: "More" }).click();
     await other.screenshot({ path: `test-results/note-fresh-header-${info.project.name}.png`, fullPage: true });
     await isolatedByline.getByRole("link", { name: "Synthetic notes", exact: true }).click();

@@ -3,7 +3,7 @@
 export type NoteToastKind = "switched" | "expired";
 
 const SESSION_COPY: Record<NoteToastKind, { message: string; action: string }> = {
-  switched: { message: "Note changed in another tab", action: "Reopen" },
+  switched: { message: "Changed elsewhere", action: "Reopen" },
   expired: { message: "This note was closed", action: "Open" },
 };
 
