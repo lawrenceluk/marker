@@ -4,7 +4,7 @@ import { useSyncExternalStore, type ReactNode } from "react";
 import { CheckCircle2, CopyPlus, Ellipsis, Home, KeyRound, Pencil, Search, Send, Share2, Smartphone, Tags } from "lucide-react";
 import { buildOpenInAppUrl, canShowOpenInApp } from "../lib/openInApp";
 
-const NOTES_IN_MENU_LABEL = "Hand back to Point One";
+const NOTES_IN_MENU_LABEL = "Hand back";
 
 const noopSubscribe = () => () => {};
 function getShowOpenInApp(): boolean {
